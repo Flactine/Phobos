@@ -241,7 +241,6 @@ void RulesExt::ExtData::LoadBeforeTypeData(RulesClass* pThis, CCINIClass* pINI)
 	this->Cameo_OverlayShapes.Read(exINI, GameStrings::AudioVisual, "Cameo.OverlayShapes");
 	this->Cameo_OverlayFrames.Read(exINI, GameStrings::AudioVisual, "Cameo.OverlayFrames");
 	this->Cameo_OverlayPalette.LoadFromINI(pINI, GameStrings::AudioVisual, "Cameo.OverlayPalette");
-	this->ExtendedBuildingPlacing.Read(exINI, GameStrings::General, "ExtendedBuildingPlacing");
 	this->ExtendedWeaponsFactory.Read(exINI, GameStrings::General, "ExtendedWeaponsFactory");
 	this->AutoBuilding.Read(exINI, GameStrings::General, "AutoBuilding");
 	this->AutoBuilding_Gap.Read(exINI, GameStrings::General, "AutoBuilding.Gap");
@@ -271,6 +270,7 @@ void RulesExt::ExtData::LoadBeforeTypeData(RulesClass* pThis, CCINIClass* pINI)
 	this->DigitalDisplay_Health_FakeAtDisguise.Read(exINI, GameStrings::AudioVisual, "DigitalDisplay.Health.FakeAtDisguise");
 	this->Overload_ParticleSysCount.Read(exINI, GameStrings::CombatDamage, "Overload.ParticleSysCount");
 	this->FallingDownDamage.Read(exINI, GameStrings::CombatDamage, "FallingDownDamage");
+	this->FallingDownDamage_Water.Read(exINI, GameStrings::CombatDamage, "FallingDownDamage.Water");
 	this->FallingDownDamage_AllowEMP.Read(exINI, GameStrings::CombatDamage, "FallingDownDamage.AllowEMP");
 
 	this->ForceWeapon_InRange_TechnoOnly.Read(exINI, GameStrings::General, "ForceWeapon.InRange.TechnoOnly");
@@ -781,6 +781,9 @@ void RulesExt::ExtData::LoadBeforeTypeData(RulesClass* pThis, CCINIClass* pINI)
 	this->DefaultLandingAnim_Dropship.Read(exINI, GameStrings::AudioVisual, "DefaultLandingAnim.Dropship");
 	this->DefaultLandingAnim_Carryall.Read(exINI, GameStrings::AudioVisual, "DefaultLandingAnim.Carryall");
 
+	this->Wake_Grapple.Read(exINI, GameStrings::General, "Wake.Grapple");
+	this->Wake_Sinking.Read(exINI, GameStrings::General, "Wake.Sinking");
+
 	this->TeamDelays_DynamicType.Read(exINI, GameStrings::General, "TeamDelays.DynamicType");
 
 	char tempBuffer[40];
@@ -927,6 +930,9 @@ void RulesExt::ExtData::LoadBeforeTypeData(RulesClass* pThis, CCINIClass* pINI)
 
 	this->RevealHouses.Read(exINI, GameStrings::AudioVisual, "RevealHouses");
 	this->MissileKeepTargetCoord.Read(exINI, GameStrings::General, "MissileKeepTargetCoord");
+	this->ExtendedBuildingPlacing.Read(exINI, GameStrings::General, "ExtendedBuildingPlacing");
+	this->AI_Power_AffectedByEnhancers.Read(exINI, GameStrings::AI, "AI.Power.AffectedByEnhancers");
+	this->AI_BasePlan_Rebuild.Read(exINI, GameStrings::AI, "AI.BasePlan.Rebuild");
 }
 
 // this should load everything that TypeData is not dependant on
@@ -1068,7 +1074,6 @@ void RulesExt::ExtData::Serialize(T& Stm)
 		.Process(this->Cameo_OverlayShapes)
 		.Process(this->Cameo_OverlayFrames)
 		.Process(this->Cameo_OverlayPalette)
-		.Process(this->ExtendedBuildingPlacing)
 		.Process(this->ExtendedWeaponsFactory)
 		.Process(this->AutoBuilding)
 		.Process(this->AutoBuilding_Gap)
@@ -1100,6 +1105,7 @@ void RulesExt::ExtData::Serialize(T& Stm)
 		.Process(this->DigitalDisplay_Health_FakeAtDisguise)
 		.Process(this->Overload_ParticleSysCount)
 		.Process(this->FallingDownDamage)
+		.Process(this->FallingDownDamage_Water)
 		.Process(this->FallingDownDamage_AllowEMP)
 		.Process(this->BuildingProductionQueue)
 		.Process(this->PlacementGrid_Expand)
@@ -1489,6 +1495,8 @@ void RulesExt::ExtData::Serialize(T& Stm)
 		.Process(this->DefaultLandingAnim)
 		.Process(this->DefaultLandingAnim_Dropship)
 		.Process(this->DefaultLandingAnim_Carryall)
+		.Process(this->Wake_Grapple)
+		.Process(this->Wake_Sinking)
 		.Process(this->TeamDelays_DynamicType)
 		.Process(this->TeamDelays_Count)
 		.Process(this->BattleAdvantage_Enabled)
@@ -1555,6 +1563,9 @@ void RulesExt::ExtData::Serialize(T& Stm)
 		.Process(this->ShowCameo_OverlapXY)
 		.Process(this->ShowCameo_OffsetXY)
 		.Process(this->ShowCameo_OverlapPrimary)
+		.Process(this->ExtendedBuildingPlacing)
+		.Process(this->AI_Power_AffectedByEnhancers)
+		.Process(this->AI_BasePlan_Rebuild)
     ;
 }
 

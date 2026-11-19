@@ -1,4 +1,4 @@
-#include <TunnelLocomotionClass.h>
+﻿#include <TunnelLocomotionClass.h>
 #include <Utilities/TargetEnvironment.h>
 
 #include <Ext/Aircraft/Body.h>
@@ -1375,17 +1375,49 @@ DEFINE_HOOK(0x6298CC, ParasiteClass_AI_GrippleAnim, 0x5)
 	return SkipGameCode;
 }
 
+// PointerExpired has already matched the expiring object to Victim here.
+// When Owner expired first, there is no unit to place or cloak. Reuse the
+// native clear-victim epilogue, before coordinate lookup and the Ares callback
+// that both require Owner. Keep the complete MOV AL,[A8ED5C] / XOR EBX,EBX
+// instructions on the live-owner path.
+DEFINE_HOOK(0x62A28C, ParasiteClass_PointerExpired_ClearVictimWithoutOwner, 0x7)
+{
+	GET(ParasiteClass*, parasite, ESI);
+	if (parasite->Owner)
+		return 0;
+
+	R->EBX(0); // 62A297 copies EBX into Victim before restoring registers.
+	return 0x62A297;
+}
+
+// The parasite unit can die before its victim does: PointerExpired then nulls
+// Owner, and the victim's own expiry notification reaches this function while
+// the suppression timer is still active, skipping the Owner-liveness check in
+// ParasiteClass::PointerExpired. The vanilla Owner dereference below has no
+// null check and crashes on the empty slot; route that case to the vanilla
+// null-owner branch (0x62AB77 onwards) which only relies on Victim.
+DEFINE_HOOK(0x62AB5E, ParasiteClass_CanExistOnVictimCell_NullOwnerGuard, 0xB)
+{
+	GET(ParasiteClass*, pThis, ESI);
+	return pThis->Owner ? 0 : 0x62AB77;
+}
+
 DEFINE_HOOK(0x62AB69, ParasiteClass_CanExistOnVictimCell_AllowWaterExit, 0x6)
 {
 	enum { SkipChecks = 0x62AC0F, ForceFail = 0x62AB4B, ContinueVanilla = 0x62AB77 };
 
 	GET(TechnoTypeClass*, pType, EAX);
 
-	auto const pTypeExt = static_cast<UnitTypeExt*>(TechnoTypeExt::Fetch(pType));
+	// The key belongs to unit types. A parasite of another kind (an infantry with a Parasite=
+	// warhead) has another extension class: read through the unit one, the field is whatever
+	// lies in that memory, so one client let the parasite out of its dead victim and the other
+	// killed it (multiplayer desync).
+	auto const pUnitTypeExt = pType->WhatAmI() == AbstractType::UnitType
+		? static_cast<UnitTypeExt*>(TechnoTypeExt::Fetch(pType)) : nullptr;
 	const auto& globalVal = RulesExt::Global()->Parasite_AllowWaterExit;
 
-	if (pTypeExt->Parasite_AllowWaterExit.isset())
-		return pTypeExt->Parasite_AllowWaterExit.Get() ? SkipChecks : ForceFail;
+	if (pUnitTypeExt && pUnitTypeExt->Parasite_AllowWaterExit.isset())
+		return pUnitTypeExt->Parasite_AllowWaterExit.Get() ? SkipChecks : ForceFail;
 	else if (globalVal.isset())
 		return globalVal.Get() ? SkipChecks : ForceFail;
 	else
@@ -1499,7 +1531,7 @@ DEFINE_HOOK(0x5F4021, ObjectClass_Update_FallingDown_ToDead, 0x6)
 				double ratio = 0.0;
 
 				if (inWater)
-					ratio = pTypeExt->FallingDownDamage_Water.Get(pTypeExt->FallingDownDamage.Get(RulesExt::Global()->FallingDownDamage));
+					ratio = pTypeExt->FallingDownDamage_Water.Get(RulesExt::Global()->FallingDownDamage_Water.Get(pTypeExt->FallingDownDamage.Get(RulesExt::Global()->FallingDownDamage)));
 				else
 					ratio = pTypeExt->FallingDownDamage.Get(RulesExt::Global()->FallingDownDamage);
 
@@ -2229,26 +2261,33 @@ DEFINE_HOOK(0x6FBFA3, TechnoClass_Select_SkipLimboDelivery, 0x6)
 
 #pragma region AutoTargetExtension
 
-DEFINE_JUMP(LJMP, 0x700387, 0x7003BD)
-
-DEFINE_HOOK(0x700358, TechnoClass_MouseOverObject_AttackFriendlies, 0x6)
+// Override only the type flags; retain the vanilla Sonic and IvanBomb checks.
+DEFINE_HOOK(0x700391, TechnoClass_MouseOverObject_AttackFriendlies, 0x6)
 {
-	enum { CanAttack = 0x700381, Continue = 0x700385 };
+	GET(TechnoTypeClass* const, pType, EAX);
+	GET(WeaponTypeClass* const, pWeapon, EBP);
 
-	GET(TechnoClass*, pThis, ESI);
-	GET(WeaponTypeClass*, pWeapon, EBP);
-	GET_STACK(const bool, IvanBomb, STACK_OFFSET(0x1C, -0xC));
+	const auto pWeaponExt = WeaponTypeExt::TryFetch(pWeapon);
+	const bool attackFriendlies = pWeaponExt
+		? pWeaponExt->AttackFriendlies.Get(pType->AttackFriendlies)
+		: pType->AttackFriendlies;
 
-	const auto pType = pThis->GetTechnoType();
-	const auto pWeaponTypeExt = WeaponTypeExt::Fetch(pWeapon);
+	R->CL(attackFriendlies);
+	return 0x700397;
+}
 
-	if (pWeaponTypeExt->AttackFriendlies.Get(pType->AttackFriendlies)
-		|| (pWeaponTypeExt->AttackCursorOnFriendlies.Get(pType->AttackCursorOnFriendlies) && !IvanBomb))
-	{
-		return CanAttack;
-	}
+DEFINE_HOOK(0x7003A5, TechnoClass_MouseOverObject_AttackCursorOnFriendlies, 0x6)
+{
+	GET(TechnoTypeClass* const, pType, EAX);
+	GET(WeaponTypeClass* const, pWeapon, EBP);
 
-	return Continue;
+	const auto pWeaponExt = WeaponTypeExt::TryFetch(pWeapon);
+	const bool attackCursorOnFriendlies = pWeaponExt
+		? pWeaponExt->AttackCursorOnFriendlies.Get(pType->AttackCursorOnFriendlies)
+		: pType->AttackCursorOnFriendlies;
+
+	R->CL(attackCursorOnFriendlies);
+	return 0x7003AB;
 }
 
 DEFINE_HOOK_AGAIN(0x6F9CE9, TechnoClass_CheckAutoTarget_AttackFriendlies, 0xA)	// TechnoClass::SelectAutoTarget
