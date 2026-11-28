@@ -12,6 +12,7 @@
 #include <Ext/Scenario/Body.h>
 #include "Ext/Sidebar/SelectedButton/SelectedInfoClass.h"
 #include <Misc/FlyingStrings.h>
+#include <Misc/VoxelScale.h>
 #include <Utilities/AresFunctions.h>
 #include <New/Type/Affiliated/TypeConvertGroup.h>
 
@@ -26,6 +27,7 @@
 // It's not recommended to do anything more here it could have a better place for performance consideration
 void TechnoExt::OnEarlyUpdate()
 {
+	VoxelScaling::Update(this);
 	this->UpdateShield();
 	this->UpdateAttachEffects();
 	this->EatPassengers();

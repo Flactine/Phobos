@@ -316,6 +316,7 @@
     <ClCompile Include="src\Misc\Weather.cpp" />
     <ClCompile Include="src\Misc\Hooks.AI.cpp" />
     <ClCompile Include="src\Misc\FoggedVoxel.cpp" />
+    <ClCompile Include="src\Misc\VoxelScale.cpp" />
     <ClCompile Include="src\Misc\Hooks.AlphaImage.cpp" />
     <ClCompile Include="src\Misc\Hooks.Ares.cpp" />
     <ClCompile Include="src\Misc\Hooks.BriefingText.cpp" />

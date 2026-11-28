@@ -4,6 +4,7 @@
 #include <Ext/SWType/Body.h>
 #include <Ext/CaptureManager/Body.h>
 #include <Misc/FlyingStrings.h>
+#include <Misc/VoxelScale.h>
 #include <Utilities/Helpers.Alex.h>
 #include <Utilities/AresFunctions.h>
 #include <Locomotion/ShiftLocomotionClass.h>
@@ -161,17 +162,28 @@ void WarheadTypeExt::Detonate(TechnoClass* pOwner, HouseClass* pHouse, BulletExt
 
 	this->Crit_Active = false;
 
-	if (!this->ApplyPerTargetEffectsOnDetonate.Get(RulesExt::Global()->ApplyPerTargetEffectsOnDetonate))
+	const bool perTargetEffects = this->ApplyPerTargetEffectsOnDetonate.Get(RulesExt::Global()->ApplyPerTargetEffectsOnDetonate);
+	const bool voxelScale = this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0;
+	if (!perTargetEffects && !voxelScale)
 		return;
 
-	this->Crit_CurrentChance = this->GetCritChance(pOwner);
+	this->Crit_CurrentChance = perTargetEffects ? this->GetCritChance(pOwner) : 0.0;
+	// Apply shrink once per detonation/target, including when other effects use
+	// ReceiveDamage. Multi-cell and per-cell damage must not multiply it again.
+	auto detonateTarget = [&](TechnoClass* target, int damage, bool bulletWasIntercepted)
+	{
+		if (voxelScale)
+			VoxelScaling::Apply(this, pHouse, target);
+		if (perTargetEffects)
+			this->DetonateOnOneUnit(pHouse, target, coords, damage, pOwner, pBulletExt, bulletWasIntercepted);
+	};
 
 	if (this->PossibleCellSpreadDetonate || this->Crit_CurrentChance > 0.0)
 	{
-		if (!this->Crit_ApplyChancePerTarget.Get(RulesExt::Global()->Crit_ApplyChancePerTarget))
+		if (perTargetEffects && !this->Crit_ApplyChancePerTarget.Get(RulesExt::Global()->Crit_ApplyChancePerTarget))
 			this->Crit_RandomBuffer = ScenarioClass::Instance->Random.RandomDouble();
 
-		if (!this->ReturnWarhead_ApplyChancePerTarget.Get(RulesExt::Global()->ReturnWarhead_ApplyChancePerTarget))
+		if (perTargetEffects && !this->ReturnWarhead_ApplyChancePerTarget.Get(RulesExt::Global()->ReturnWarhead_ApplyChancePerTarget))
 			this->ReturnWarhead_RandomBuffer = ScenarioClass::Instance->Random.RandomDouble();
 
 		if (this->Crit_ActiveChanceAnims.size() > 0 && this->Crit_CurrentChance > 0.0)
@@ -194,12 +206,12 @@ void WarheadTypeExt::Detonate(TechnoClass* pOwner, HouseClass* pHouse, BulletExt
 					});
 
 				for (auto const pTarget : sortedItems)
-					this->DetonateOnOneUnit(pHouse, pTarget, coords, damage, pOwner, pBulletExt, bulletWasIntercepted);
+					detonateTarget(pTarget, damage, bulletWasIntercepted);
 			}
 			else
 			{
 				for (auto const pTarget : items)
-					this->DetonateOnOneUnit(pHouse, pTarget, coords, damage, pOwner, pBulletExt, bulletWasIntercepted);
+					detonateTarget(pTarget, damage, bulletWasIntercepted);
 			}
 		}
 		else if (pBullet)
@@ -222,16 +234,18 @@ void WarheadTypeExt::Detonate(TechnoClass* pOwner, HouseClass* pHouse, BulletExt
 					|| this->AffectsGround && pTarget->IsOnFloor()
 					|| this->AffectsUnderground && pTarget->InWhichLayer() == Layer::Underground))
 				{
-					this->DetonateOnOneUnit(pHouse, pTarget, coords, damage, pOwner, pBulletExt, bulletWasIntercepted);
+					detonateTarget(pTarget, damage, bulletWasIntercepted);
 				}
 			}
 		}
 		else if (auto const pTarget = this->DamageAreaTarget)
 		{
 			if (coords.DistanceFromSquared(pTarget->GetCoords()) <= ((Unsorted::LeptonsPerCell / 4.0) * (Unsorted::LeptonsPerCell / 4.0)))
-				this->DetonateOnOneUnit(pHouse, pTarget, coords, damage, pOwner, pBulletExt, bulletWasIntercepted);
+				detonateTarget(pTarget, damage, bulletWasIntercepted);
 		}
 	}
+
+	if (!perTargetEffects) return;
 
 	if (this->LightChanging)
 	{

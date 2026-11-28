@@ -47,6 +47,8 @@ public:
 	bool ReceiveDamage;
 	bool LastKillWasTeamTarget;
 	CDTimerClass PassengerDeletionTimer;
+	double VoxelScale { 1.0 };
+	CDTimerClass VoxelScaleTimer {};
 	ShieldTypeClass* CurrentShieldType;
 	int LastWarpDistance;
 	int JumpjetSpeed;

@@ -3,6 +3,7 @@
 #include <Utilities/AresHelper.h>
 #include <Ext/Unit/Body.h>
 #include <Ext/Aircraft/Body.h>
+#include <Misc/VoxelScale.h>
 
 DEFINE_REFERENCE(double, Pixel_Per_Lepton, 0xB1D008)
 
@@ -150,8 +151,10 @@ DEFINE_HOOK(0x73BA12, UnitClass_DrawAsVXL_RewriteTurretDrawing, 0x6)
 	const auto pBarrelVoxel = haveBar ? getBarrelVoxel() : nullptr;
 
 	constexpr BlitterFlags blit = BlitterFlags::Alpha | BlitterFlags::Flat;
+	// Shrink bypasses the shared image cache below, so even a previously cached
+	// turret needs its complete offset/facing matrix for this instance.
 	// When in recoiling or have no cache, need to recalculate drawing matrix
-	const bool shouldRedraw = !haveTurretCache || haveBar && !haveBarrelCache;
+	const bool shouldRedraw = VoxelScaling::Get(pThis) != 1.0 || !haveTurretCache || haveBar && !haveBarrelCache;
 
 	// The orientation of the turret can affect the layer order of the barrel and turret
 	const auto turretDir = pThis->SecondaryFacing.Current().GetFacing<4>();

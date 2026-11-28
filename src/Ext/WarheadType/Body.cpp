@@ -181,6 +181,21 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	// Miscs
 	this->Reveal.Read(exINI, pSection, "Reveal");
 	this->CreateGap.Read(exINI, pSection, "CreateGap");
+	this->VoxelScale_Factor.Read(exINI, pSection, "VoxelScale.Factor");
+	this->VoxelScale_Min.Read(exINI, pSection, "VoxelScale.Min");
+	this->VoxelScale_Duration.Read(exINI, pSection, "VoxelScale.Duration");
+	if (!std::isfinite(this->VoxelScale_Factor.Get()) || this->VoxelScale_Factor <= 0.0 || this->VoxelScale_Factor > 1.0
+		|| !std::isfinite(this->VoxelScale_Min.Get()) || this->VoxelScale_Min <= 0.0 || this->VoxelScale_Min > 1.0
+		|| this->VoxelScale_Duration < 0)
+	{
+		Debug::Log("VoxelScale: revision=1 state=disabled reason=invalid-config pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
+		this->VoxelScale_Factor = 1.0;
+	}
+	else if (this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0)
+	{
+		Debug::Log("VoxelScale: revision=1 state=ready factor=%.6f min=%.6f duration=%d pid=%lu tick=%lu.\n",
+			this->VoxelScale_Factor.Get(), this->VoxelScale_Min.Get(), this->VoxelScale_Duration.Get(), GetCurrentProcessId(), GetTickCount());
+	}
 	this->TransactMoney.Read(exINI, pSection, "TransactMoney");
 	this->TransactMoney_Display.Read(exINI, pSection, "TransactMoney.Display");
 	this->TransactMoney_Display_Houses.Read(exINI, pSection, "TransactMoney.Display.Houses");
@@ -572,7 +587,8 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	// List all Warheads here that respect CellSpread
 	// Used in WarheadTypeExt::Detonate
 	this->PossibleCellSpreadDetonate = (
-		this->RemoveDisguise
+		(this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0)
+		|| this->RemoveDisguise
 		|| this->RemoveMindControl
 		|| this->Shield_Break
 		|| this->Shield_Respawn_Duration > 0
@@ -648,6 +664,9 @@ void WarheadTypeExt::Serialize(T& Stm)
 	Stm
 		.Process(this->Reveal)
 		.Process(this->CreateGap)
+		.Process(this->VoxelScale_Factor)
+		.Process(this->VoxelScale_Min)
+		.Process(this->VoxelScale_Duration)
 		.Process(this->TransactMoney)
 		.Process(this->TransactMoney_Display)
 		.Process(this->TransactMoney_Display_Houses)

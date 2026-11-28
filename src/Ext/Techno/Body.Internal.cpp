@@ -2,6 +2,7 @@
 #include <Ext/Foot/Body.h>
 #include <Ext/HouseType/Body.h>
 #include <Ext/InfantryType/Body.h>
+#include <Misc/VoxelScale.h>
 
 // Unsorted methods
 
@@ -73,6 +74,11 @@ Matrix3D TechnoExt::GetFLHMatrix(TechnoClass* pThis, const CoordStruct& flh, boo
 
 	// apply FLH offset
 	mtx.Translate((float)(flh.X * factor), (float)(flh.Y * factor), (float)(flh.Z * factor));
+	// Match the final local geometry transform, including turret offsets.
+	// World/render coordinates are added by the caller and remain unscaled.
+	const auto scale = VoxelScaling::Get(pThis);
+	if (scale != 1.0)
+		mtx.Scale(static_cast<float>(scale));
 
 	return mtx;
 }
