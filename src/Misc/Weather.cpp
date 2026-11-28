@@ -39,9 +39,14 @@
 #include "SaveShot.h"
 
 #include <Windows.h>
+#include <algorithm>
+#include <climits>
 #include <cstddef>
+#include <cstdlib>
+#include <random>
 #include <stdio.h>
 #include <string.h>
+#include <vector>
 
 #include <Helpers/Macro.h>
 #include <Phobos.h>
@@ -243,6 +248,7 @@ struct WthCfg {
 
 	int cloudOpacity;               /* 云层浓度上限 (0~255): 云心压暗 / 雾心混色的 alpha */
 	int cloudScale;                 /* 云块尺度 (像素) */
+	int cloudSpeedX, cloudSpeedY;   /* 每 60 逻辑帧的采样偏移 (像素), 正值使云层向左/上漂移 */
 	int cloudStyle;                 /* 云层风格, 索引 kCldStyle */
 	int cloudFogFloor;              /* 雾气底浓度 (%): 薄处也留这一层, 0 = 最薄处可全透明 */
 
@@ -312,6 +318,8 @@ static void Wth_Defaults(void)
 
 	g_Cfg.cloudOpacity = 64;        /* 云心压暗 25%: 再重就像"天黑了"而不是"过云" */
 	g_Cfg.cloudScale = 400;         /* 一团云约 400px, 一屏七八团 */
+	g_Cfg.cloudSpeedX = 2;
+	g_Cfg.cloudSpeedY = 1;
 	g_Cfg.cloudStyle = 0;           /* cumulus */
 	/* 雾气底浓度: 薄处也留 20%, 整屏都有雾 => 找不到"雾从哪儿开始" */
 	g_Cfg.cloudFogFloor = 20;
@@ -453,20 +461,16 @@ static void Wth_ParseColor(const char* s, int* out)
 		out[n] = Wth_ClampI(v[n], 0, 255);
 }
 
-/* CloudStyle 允许写序号或名字 (cumulus / big / small / sheet / overcast, 不分大小写)。
- * 认不出来返回 -1, 调用处保持原值。 */
+/* 单个 CloudStyle 项可以是序号或不区分大小写的名字。 */
 static int Wth_StyleParse(const char* s)
 {
-	int i, v = 0;
-
-	if (!s) return -1;
-	while (*s == ' ' || *s == '\t') s++;
 	if (*s >= '0' && *s <= '9')
 	{
-		while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; }
-		return (v < CLD_STYLE_N) ? v : -1;
+		char* end;
+		const long index = std::strtol(s, &end, 10);
+		return (*end == '\0' && index < CLD_STYLE_N) ? (int)index : -1;
 	}
-	for (i = 0; i < CLD_STYLE_N; i++)
+	for (int i = 0; i < CLD_STYLE_N; i++)
 		if (!lstrcmpiA(s, kCldStyle[i].name)) return i;
 	return -1;
 }
@@ -541,7 +545,67 @@ static void Wth_CfgPair(CCINIClass& ini, const char* key, int* lo, int* hi)
 	*hi = (n > 1) ? v[1] : v[0];
 }
 
-static void Wth_ReadCfg(CCINIClass& ini)
+static void Wth_ReadCloudSpeed(CCINIClass& ini)
+{
+	char buf[64];
+	char* end;
+	Wth_ReadStr(ini, "CloudSpeed", "", buf, sizeof(buf));
+
+	long long x = std::strtoll(buf, &end, 10);
+	if (end == buf || x < INT_MIN || x > INT_MAX) return;
+	while (*end == ' ' || *end == '\t') end++;
+	if (*end != ',') return;
+
+	const char* yStart = end + 1;
+	long long y = std::strtoll(yStart, &end, 10);
+	if (end == yStart || *end || y < INT_MIN || y > INT_MAX) return;
+
+	g_Cfg.cloudSpeedX = (int)x;
+	g_Cfg.cloudSpeedY = (int)y;
+}
+
+static void Wth_ReadCloudStyles(CCINIClass& ini, std::vector<int>& styles)
+{
+	char buf[256];
+	Wth_ReadStr(ini, "CloudStyle", "", buf, sizeof(buf));
+
+	std::vector<int> candidates;
+	char* context = nullptr;
+	for (char* entry = strtok_s(buf, ",", &context); entry; entry = strtok_s(nullptr, ",", &context))
+	{
+		entry += strspn(entry, " \t");
+		char* end = entry + strlen(entry);
+		while (end > entry && (end[-1] == ' ' || end[-1] == '\t')) *--end = '\0';
+
+		const int index = Wth_StyleParse(entry);
+		if (index >= 0 && std::find(candidates.begin(), candidates.end(), index) == candidates.end())
+			candidates.push_back(index);
+	}
+
+	if (!candidates.empty()) styles.swap(candidates);
+}
+
+static unsigned Wth_CloudStyleSeed()
+{
+	CCINIClass spawn;
+	spawn.LoadFromFile("spawn.ini");
+	char buf[32];
+	spawn.ReadString("Settings", "Seed", "", buf, sizeof(buf));
+
+	char* end;
+	const long long seed = std::strtoll(buf, &end, 10);
+	if (end != buf && seed >= INT_MIN && seed <= UINT_MAX)
+	{
+		end += strspn(end, " \t");
+		if (*end == '\0' || *end == ';') return (unsigned)seed;
+	}
+
+	LARGE_INTEGER counter {};
+	QueryPerformanceCounter(&counter);
+	return counter.LowPart;
+}
+
+static void Wth_ReadCfg(CCINIClass& ini, std::vector<int>& cloudStyles)
 {
 	char buf[64];
 	int i;
@@ -591,6 +655,7 @@ static void Wth_ReadCfg(CCINIClass& ini)
 		*t[i].p = ini.ReadInteger(WTH_SECTION, t[i].k, *t[i].p);
 	for (i = 0; i < (int)(sizeof(t2) / sizeof(t2[0])); i++)
 		Wth_CfgPair(ini, t2[i].k, t2[i].lo, t2[i].hi);
+	Wth_ReadCloudSpeed(ini);
 
 	for (i = 0; i < (int)(sizeof(c) / sizeof(c[0])); i++)
 	{
@@ -606,10 +671,7 @@ static void Wth_ReadCfg(CCINIClass& ini)
 	Wth_ReadStr(ini, "RainSound", "RainLoop", g_Cfg.rainName, sizeof(g_Cfg.rainName));
 	Wth_ReadStr(ini, "SnowSound", "_Amb_WindCold", g_Cfg.snowName, sizeof(g_Cfg.snowName));
 
-	/* CloudStyle 写字或写序号都行, Wth_StyleParse 两种都认 */
-	Wth_ReadStr(ini, "CloudStyle", "", buf, sizeof(buf));
-	i = Wth_StyleParse(buf);
-	if (i >= 0) g_Cfg.cloudStyle = i;
+	Wth_ReadCloudStyles(ini, cloudStyles);
 
 	/* 长期设置 (MOEx Wth_LoadState): 云层模式与降水画法。 */
 	g_CloudMode = ini.ReadInteger(WTH_SECTION, "CloudMode", g_CloudMode);
@@ -787,7 +849,8 @@ static void Wth_Init(void)
 void Weather_LoadConfig(CCINIClass& ini)
 {
 	Wth_Defaults();
-	Wth_ReadCfg(ini);   /* 参数只在装载时读一次: 改 ini 需重进游戏 */
+	std::vector<int> cloudStyles { g_Cfg.cloudStyle };
+	Wth_ReadCfg(ini, cloudStyles);   /* 参数只在装载时读一次: 改 ini 需重进游戏 */
 	Wth_SndSetup();     /* 循环音的通道/条目/音量装载时定死 (音量只从 ini 读一次) */
 	Wth_LogCfg();
 
@@ -795,6 +858,7 @@ void Weather_LoadConfig(CCINIClass& ini)
 	 * 由 ini 给初始值; 运行期仍可用 Weather_SetXxx 接热键/命令)。
 	 * 天气是纯本地渲染 + 本地音效, 开关只影响自己, 联机安全。 */
 	Wth_ApplySwitches(ini);
+	g_Cfg.cloudStyle = cloudStyles.front();
 }
 
 /* 降水/雷电开关统一入口: 缺席键继承当前值 (当前值 = 全局基线或上一层覆盖)。 */
@@ -817,16 +881,26 @@ static int Wth_Ensure(WthLayer* l);
 void Weather_ApplyScenConfig(CCINIClass* pMapIni)
 {
 	Wth_Defaults();
-	Wth_ReadCfg(CCINIClass::INI_RA2MD);
+	std::vector<int> cloudStyles { g_Cfg.cloudStyle };
+	Wth_ReadCfg(CCINIClass::INI_RA2MD, cloudStyles);
 	Wth_SndSetup();
 	Wth_ApplySwitches(CCINIClass::INI_RA2MD);
 
 	if (pMapIni && pMapIni->GetSection(WTH_SECTION))
 	{
-		Wth_ReadCfg(*pMapIni);      /* 缺席键保持刚装好的全局值 */
+		Wth_ReadCfg(*pMapIni, cloudStyles);      /* 缺席键保持刚装好的全局值 */
 		Wth_SndSetup();
 		Wth_ApplySwitches(*pMapIni);
 		Debug::Log("weather: map config applied\n");
+	}
+
+	// 场景配置合并后只抽一次，使用本地 RNG，避免改变游戏同步随机序列。
+	g_Cfg.cloudStyle = cloudStyles.front();
+	if (cloudStyles.size() > 1)
+	{
+		std::mt19937 rng(Wth_CloudStyleSeed());
+		std::uniform_int_distribution<size_t> pick(0, cloudStyles.size() - 1);
+		g_Cfg.cloudStyle = cloudStyles[pick(rng)];
 	}
 
 	g_PxOk = 0;                 /* 新局重新布点 */
@@ -2038,8 +2112,6 @@ static void Wth_PxRip(unsigned char* base, int pitch, int ox, int oy,
 #define CLD_YMAX       (CLD_TEX / 8)
 #define CLD_TILE_MUL   6        /* 平铺周期 = CloudScale * 6 像素 */
 #define CLD_FOG_DET    40       /* 雾气里高频层的相对权重 (%): 0 = 纯缓坡 (像蒙了块布) */
-#define CLD_DRIFT_X    2        /* 云影漂移 (px/s, 60 帧基准) */
-#define CLD_DRIFT_Y    1
 
 static unsigned char g_CldTex[CLD_TEX * CLD_TEX];    /* 烘焙结果: 0..255 = 浓度 */
 static unsigned char g_CldBase[CLD_TEX * CLD_TEX];   /* 临时: 低频层 */
@@ -2564,8 +2636,8 @@ static void Wth_CloudFill(unsigned char* base, int pitch, int ox, int oy, int w,
 	g_CldTone.rsh = (PR_GBits == 6) ? 11u : 10u;
 	g_CldTone.gm = (PR_GBits == 6) ? 63u : 31u;
 	Wth_CldToneCalc(g_CldTone.gm);
-	sx = Wth_CloudOffset(g_CamX, CLD_DRIFT_X);
-	sy = Wth_CloudOffset(g_CamY, CLD_DRIFT_Y);
+	sx = Wth_CloudOffset(g_CamX, g_Cfg.cloudSpeedX);
+	sy = Wth_CloudOffset(g_CamY, g_Cfg.cloudSpeedY);
 	fog = (g_CloudMode == WEATHER_CLOUD_FOG);
 #ifdef WTH_HAVE_SSE2
 	if (WthSse2Ok())
