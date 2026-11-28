@@ -44,6 +44,7 @@ namespace FoggedVoxelData
 			unsigned pixels = 0;
 			for (unsigned x = offset + 2; x < offset + length; ++x)
 			{
+				const bool transparent = data[x] == 0;
 				if (data[x])
 					++pixels;
 				else
@@ -52,10 +53,14 @@ namespace FoggedVoxelData
 						return 0;
 					pixels += data[x];
 				}
-				if (pixels > unsigned(width))
+				// Native 661530 scans trailing zeroes with JG, not JGE.
+				// Its final transparent run may extend one pixel past the row;
+				// the native blitter stops after consuming the requested width.
+				if (pixels > unsigned(width)
+					&& (!transparent || pixels != unsigned(width + 1) || x + 1 != offset + length))
 					return 0;
 			}
-			if (pixels != unsigned(width))
+			if (pixels < unsigned(width))
 				return 0;
 			offset += length;
 		}

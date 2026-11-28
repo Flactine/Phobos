@@ -2,6 +2,7 @@
 
 #include <Kamikaze.h>
 #include <JumpjetLocomotionClass.h>
+#include <Interop/Carryall.h>
 #include <WalkLocomotionClass.h>
 
 #include <Ext/Aircraft/Body.h>
@@ -945,7 +946,7 @@ double FootExt::GetCurrentSpeedMultiplier(FootClass* pThis)
 	auto const pExt = FootExt::Fetch(pThis);
 
 	if (Unsorted::CurrentFrame == pExt->SpeedMultiplierFrame)
-		return pExt->CurrentSpeedMultiplier;
+		return pExt->CurrentSpeedMultiplier * CarryallInterop::SpeedRate(pThis);
 
 	pExt->SpeedMultiplierFrame = Unsorted::CurrentFrame;
 	double houseMultiplier = 1.0;
@@ -961,7 +962,7 @@ double FootExt::GetCurrentSpeedMultiplier(FootClass* pThis)
 	pExt->CurrentSpeedMultiplier = pThis->SpeedMultiplier * houseMultiplier * pExt->AE.SpeedMultiplier *
 		(pThis->HasAbility(Ability::Faster) ? RulesClass::Instance->VeteranSpeed : 1.0);
 
-	return pExt->CurrentSpeedMultiplier;
+	return pExt->CurrentSpeedMultiplier * CarryallInterop::SpeedRate(pThis);
 }
 
 bool FootExt::CannotMove(FootClass* pThis, bool checkSpeedMultiplier)

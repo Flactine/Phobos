@@ -580,6 +580,7 @@ namespace FoggedObjectHelper
 			pItems[i] = FoggedDrawRecord { 0, nullptr };
 
 		*pCount = write;
+		*reinterpret_cast<int*>(0x8B3CD0) = 0; // invalidate the native lookup hint too
 		*reinterpret_cast<char*>(0x8B3CCC) = 0; // 数组已变动，下次使用时重新排序
 	}
 
@@ -1198,6 +1199,16 @@ DEFINE_HOOK(0x4D2203, FoggedObjectClass_DrawFrozenVoxel, 0x5)
 	return 0;
 }
 
+// CMP byte ptr [8B3CCC],BL, six complete bytes. Skip the native key-only
+// erase before it can remove another same-cell snapshot's record. EDI is the
+// retiring snapshot; keep native building refresh and vector/base destruction.
+// Telescope's earlier exact-retirement hook skips this block when present.
+DEFINE_HOOK(0x4D1722, FoggedObjectClass_Destructor_ExactDrawRetirement, 0x6)
+{
+	FoggedObjectHelper::RemoveDrawRecordsOf(R->EDI<FoggedObjectClass*>());
+	return 0x4D17CC;
+}
+
 // FoggedObjectClass 析构（0x4D1650）里摘除全局绘制记录的二分查找可能摘错对象
 // （见 FoggedObjectHelper::RemoveDrawRecordsOf 的说明）。这里在向量被释放之前，
 // 按对象指针把绘制数组里指向自己的记录全部清掉。
@@ -1482,55 +1493,12 @@ DEFINE_HOOK(0x4D1E46, FoggedObjectClass_DrawFoggedObjects_NullBuildingZSHA, 0x7)
 // Hooks.AlphaImage.cpp preserves the last visible native source while all
 // foundation cells are fogged; do not duplicate its light as a frozen SHP.
 
-// 迷雾中的建筑被摧毁后，移除其冻结在迷雾中的贴图，防止残留
-DEFINE_HOOK(0x441F60, BuildingClass_AfterDestruction_RemoveFoggedImage, 0x5)
+// Frozen building records own type/frame data, not the live building. Keep
+// that last-seen image after an unseen destruction; native reveal/scene clear
+// retires it through the exact-pointer destructor path above.
+DEFINE_HOOK(0x441F60, BuildingClass_AfterDestruction_KeepFoggedImage, 0x5)
 {
-	GET(BuildingClass* const, pThis, ECX);
-
-	if (ScenarioClass::Instance->SpecialFlags.FogOfWar)
-	{
-		const auto& position = pThis->Location;
-		const auto pFoundation = pThis->GetFoundationData(false);
-		const CellStruct foundationEnd { 0x7FFF, 0x7FFF };
-
-		// 建筑的迷雾冻结对象只有一个，被注册在其覆盖的每个格子中；
-		// 以两种可能的基准格并集扫描，找到后由 RemoveFoggedObject 统一清理全部引用
-		const CellStruct bases[2]
-		{
-			pThis->GetMapCoords(),
-			FoggedObjectHelper::CoordToCell(position)
-		};
-
-		for (const auto& base : bases)
-		{
-			for (auto pOffset = pFoundation; *pOffset != foundationEnd; ++pOffset)
-			{
-				const auto pCell = MapClass::Instance.TryGetCellAt(base + *pOffset);
-
-				if (!pCell || !pCell->FoggedObjects)
-					continue;
-
-				const auto& pVector = pCell->FoggedObjects;
-
-				for (int i = pVector->Count - 1; i >= 0; --i)
-				{
-					const auto pItem = pVector->Items[i];
-					const auto pFields = reinterpret_cast<FoggedObjectFields*>(pItem);
-
-					// +0x28 存的是所有者 House 而非建筑实例（此前拿它比对建筑指针，
-					// 条件永远不成立、清理从未生效）；按类别 + 冻结位置匹配即可唯一
-					// 确定该建筑的冻结贴图
-					if (pFields->FoggedType == 6 && pFields->Position == position)
-					{
-						RemoveFoggedObject(pCell, pItem);
-						return 0;
-					}
-				}
-			}
-		}
-	}
-
-	return 0;
+	return 0; // replay SUB ESP,40h / PUSH EBX / PUSH EBP
 }
 
 // 迷雾中矿石被采集后，同步冻结的覆盖物贴图：

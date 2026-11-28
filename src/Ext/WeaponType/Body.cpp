@@ -1,4 +1,5 @@
 #include "Body.h"
+#include <Interop/Garrison.h>
 #include <Ext/Bullet/Body.h>
 #include <Ext/Techno/Body.h>
 
@@ -425,7 +426,8 @@ int WeaponTypeExt::GetRangeWithModifiers(WeaponTypeClass* pThis, TechnoClass* pF
 	if (range == -512)
 		return range;
 
-	return WeaponTypeExt::GetRangeWithModifiers(pThis, pFirer, range);
+	const int modified = WeaponTypeExt::GetRangeWithModifiers(pThis, pFirer, range);
+	return modified + GarrisonInterop::RangeBonus(pFirer, pThis);
 }
 
 int WeaponTypeExt::GetRangeWithModifiers(WeaponTypeClass* pThis, TechnoClass* pFirer, int range)

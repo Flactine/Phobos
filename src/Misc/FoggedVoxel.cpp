@@ -262,7 +262,7 @@ void FoggedVoxel::Freeze(BuildingClass* building, FoggedObjectClass* snapshot)
 		const VisibleImage empty;
 		const auto& stats = found == Visible.end() ? empty : found->second;
 		if (FreezeMessages++ < 16)
-			Debug::Log("[FogVoxel v3] no image: id=%s type=%d position=%d,%d,%d prepared=%d palettes=%u misses=%u captures=%u plain=%u rejected=%u\n",
+			Debug::Log("[FogVoxel v4] no image: id=%s type=%d position=%d,%d,%d prepared=%d palettes=%u misses=%u captures=%u plain=%u rejected=%u\n",
 				building->Type->ID, building->Type->ArrayIndex, fields->Position.X, fields->Position.Y,
 				fields->Position.Z, found != Visible.end(), stats.Palettes, stats.PaletteMisses,
 				stats.Captures, stats.PlainCalls, stats.Rejected);
@@ -288,7 +288,7 @@ void FoggedVoxel::Freeze(BuildingClass* building, FoggedObjectClass* snapshot)
 		b = { left, top, right - left, bottom - top };
 	}
 	if (FreezeMessages++ < 16)
-		Debug::Log("[FogVoxel v3] frozen: type=%d position=%d,%d,%d parts=%u\n",
+		Debug::Log("[FogVoxel v4] frozen: type=%d position=%d,%d,%d parts=%u\n",
 			image.TypeIndex, image.Position.X, image.Position.Y, image.Position.Z,
 			static_cast<unsigned>(image.Parts.size()));
 	Frozen.push_back(std::move(image));
@@ -328,7 +328,7 @@ void FoggedVoxel::Draw(FoggedObjectClass* snapshot, const RectangleStruct* bound
 	{
 		found->DrawReported = true;
 		if (DrawMessages++ < 16)
-			Debug::Log("[FogVoxel v3] draw: type=%d parts=%u submitted=%u clip=%d,%d,%d,%d\n",
+			Debug::Log("[FogVoxel v4] draw: type=%d parts=%u submitted=%u clip=%d,%d,%d,%d\n",
 				found->TypeIndex, static_cast<unsigned>(found->Parts.size()), submitted,
 				bounds->X, bounds->Y, bounds->Width, bounds->Height);
 	}
