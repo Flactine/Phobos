@@ -188,12 +188,12 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 		|| !std::isfinite(this->VoxelScale_Min.Get()) || this->VoxelScale_Min <= 0.0 || this->VoxelScale_Min > 1.0
 		|| this->VoxelScale_Duration < 0)
 	{
-		Debug::Log("VoxelScale: revision=1 state=disabled reason=invalid-config pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
+		Debug::Log("VoxelScale: revision=2 state=disabled reason=invalid-config pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
 		this->VoxelScale_Factor = 1.0;
 	}
 	else if (this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0)
 	{
-		Debug::Log("VoxelScale: revision=1 state=ready factor=%.6f min=%.6f duration=%d pid=%lu tick=%lu.\n",
+		Debug::Log("VoxelScale: revision=2 state=ready factor=%.6f min=%.6f duration=%d pid=%lu tick=%lu.\n",
 			this->VoxelScale_Factor.Get(), this->VoxelScale_Min.Get(), this->VoxelScale_Duration.Get(), GetCurrentProcessId(), GetTickCount());
 	}
 	this->TransactMoney.Read(exINI, pSection, "TransactMoney");

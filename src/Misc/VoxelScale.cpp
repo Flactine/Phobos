@@ -1,5 +1,6 @@
 #include "VoxelScale.h"
 #include <Ext/Techno/Body.h>
+#include <Ext/TechnoType/Body.h>
 #include <Ext/WarheadType/Body.h>
 #include <Utilities/Debug.h>
 #include <algorithm>
@@ -21,7 +22,7 @@ namespace
 		if (reports < 64)
 		{
 			++reports;
-			Debug::Log("VoxelScale: revision=1 phase=%s unit=%u before=%.6f after=%.6f duration=%d frame=%d pid=%lu tick=%lu.\n",
+			Debug::Log("VoxelScale: revision=2 phase=%s unit=%u before=%.6f after=%.6f duration=%d frame=%d pid=%lu tick=%lu.\n",
 				phase, object->UniqueID, before, after, duration, Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
 		}
 	}
@@ -31,7 +32,7 @@ namespace
 		static unsigned reports = 0;
 		if (reports >= 24) return;
 		++reports;
-		Debug::Log("VoxelScale: revision=1 phase=draw unit=%u scale=%.6f shadow=%d frame=%d pid=%lu tick=%lu.\n",
+		Debug::Log("VoxelScale: revision=2 phase=draw unit=%u scale=%.6f shadow=%d frame=%d pid=%lu tick=%lu.\n",
 			object->UniqueID, scale, shadow, Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
 	}
 }
@@ -40,7 +41,8 @@ double VoxelScaling::Get(TechnoClass* object)
 {
 	if (!Supported(object)) return 1.0;
 	const auto ext = TechnoExt::Fetch(object);
-	return ext->VoxelScaleTimer.InProgress() ? ext->VoxelScale : 1.0;
+	const double base = TechnoTypeExt::Fetch(object->GetTechnoType())->Voxel_Scale;
+	return base * (ext->VoxelScaleTimer.InProgress() ? ext->VoxelScale : 1.0);
 }
 
 void VoxelScaling::Apply(WarheadTypeExt* warhead, HouseClass* house, TechnoClass* target)
@@ -50,7 +52,9 @@ void VoxelScaling::Apply(WarheadTypeExt* warhead, HouseClass* house, TechnoClass
 		|| !warhead->CanTargetHouse(house, target) || !warhead->CanAffectTarget(target))
 		return;
 	const auto ext = TechnoExt::Fetch(target);
-	const double before = Get(target);
+	// Keep the temporary warhead factor relative to the art-defined baseline.
+	// Using Get() here would compound that baseline again on every hit.
+	const double before = ext->VoxelScaleTimer.InProgress() ? ext->VoxelScale : 1.0;
 	// A larger minimum from another warhead must not enlarge an already smaller unit.
 	const double after = std::min(before, std::max(warhead->VoxelScale_Min.Get(), before * warhead->VoxelScale_Factor.Get()));
 	ext->VoxelScale = after;
@@ -71,7 +75,8 @@ void VoxelScaling::Update(TechnoExt* ext)
 }
 
 // Native ten-argument DrawVoxelCached entry, before its prologue. Never read
-// or populate the type-wide cache with an instance-specific scale.
+// or populate the type-wide cache with a scaled image; alternate draw types
+// can share this cache with objects using another art baseline.
 DEFINE_HOOK(0x706640, TechnoClass_DrawVoxel_ScaleCache, 0x5)
 {
 	GET(TechnoClass*, object, ECX);

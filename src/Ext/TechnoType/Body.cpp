@@ -17,6 +17,7 @@
 
 #include <Utilities/AresFunctions.h>
 #include <Utilities/AresHelper.h>
+#include <limits>
 
 namespace
 {
@@ -1993,6 +1994,19 @@ void TechnoTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	auto pArtSection = pThis->ImageFile;
 
 	this->TurretOffset.Read(exArtINI, pArtSection, "TurretOffset");
+	this->Voxel_Scale.Read(exArtINI, pArtSection, "Voxel.Scale");
+	if (!std::isfinite(this->Voxel_Scale.Get()) || this->Voxel_Scale <= 0.0
+		|| this->Voxel_Scale > std::numeric_limits<float>::max()
+		|| this->Voxel_Scale < std::numeric_limits<float>::denorm_min())
+	{
+		Debug::Log("VoxelScale: revision=2 source=art state=disabled reason=invalid-scale pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
+		this->Voxel_Scale = 1.0;
+	}
+	else if (this->Voxel_Scale != 1.0)
+	{
+		Debug::Log("VoxelScale: revision=2 source=art state=ready scale=%.6f pid=%lu tick=%lu.\n",
+			this->Voxel_Scale.Get(), GetCurrentProcessId(), GetTickCount());
+	}
 	this->TurretShadow.Read(exArtINI, pArtSection, "TurretShadow");
 
 	if (pThis->WhatAmI() == AbstractType::UnitType && this->AircraftCarrier && Footprint::MultiCellAllowed())
@@ -2480,6 +2494,7 @@ void TechnoTypeExt::Serialize(T& Stm)
 		.Process(this->RadarJamAffect)
 		.Process(this->RadarJamIgnore)
 		.Process(this->TurretOffset)
+		.Process(this->Voxel_Scale)
 		.Process(this->TurretShadow)
 		.Process(this->ShadowIndices)
 		.Process(this->ShadowIndex_Frame)
