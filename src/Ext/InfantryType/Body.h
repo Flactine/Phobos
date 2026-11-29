@@ -29,6 +29,7 @@ public:
 	Nullable<bool> InfantryAutoDeploy;
 	Nullable<PartialVector2D<double>> IdleActionFrequency;
 	Valueable<int> Engineer_CaptureDelay { 0 };
+	Valueable<bool> Engineer_CaptureDelay_IgnoreNeutral { false };
 	Valueable<Point2D> Engineer_CaptureProgress_Offset { { 0, 0 } };
 	OptionalSavedShape Engineer_CaptureProgress_SHP { nullptr };
 	CustomPalette Engineer_CaptureProgress_Palette;

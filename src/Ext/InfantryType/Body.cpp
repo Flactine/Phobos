@@ -22,6 +22,7 @@ void InfantryTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->ProneSpeed.Read(exINI, pSection, "ProneSpeed");
 	this->InfantryAutoDeploy.Read(exINI, pSection, "InfantryAutoDeploy");
 	this->Engineer_CaptureDelay.Read(exINI, pSection, "Engineer.CaptureDelay");
+	this->Engineer_CaptureDelay_IgnoreNeutral.Read(exINI, pSection, "Engineer.CaptureDelay.IgnoreNeutral");
 	this->Engineer_CaptureProgress_Offset.Read(exINI, pSection, "Engineer.CaptureProgress.Offset");
 	this->Engineer_CaptureProgress_SHP.Read(exINI, pSection, "Engineer.CaptureProgress.SHP");
 	this->Engineer_CaptureProgress_Palette.LoadFromINI(pINI, pSection, "Engineer.CaptureProgress.Palette");
@@ -85,6 +86,7 @@ void InfantryTypeExt::Serialize(T& Stm)
 		.Process(this->CustomSequenceNormalized)
 		.Process(this->IdleActionFrequency)
 		.Process(this->Engineer_CaptureDelay)
+		.Process(this->Engineer_CaptureDelay_IgnoreNeutral)
 		.Process(this->Engineer_CaptureProgress_Offset)
 		.Process(this->Engineer_CaptureProgress_SHP)
 		.Process(this->Engineer_CaptureProgress_Palette)
