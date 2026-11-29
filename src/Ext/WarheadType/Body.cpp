@@ -184,6 +184,8 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->VoxelScale_Factor.Read(exINI, pSection, "VoxelScale.Factor");
 	this->VoxelScale_Min.Read(exINI, pSection, "VoxelScale.Min");
 	this->VoxelScale_Duration.Read(exINI, pSection, "VoxelScale.Duration");
+	this->VoxelScale_Transition.Read(exINI, pSection, "VoxelScale.Transition");
+	if (this->VoxelScale_Transition < 0) this->VoxelScale_Transition = 0;
 	if (!std::isfinite(this->VoxelScale_Factor.Get()) || this->VoxelScale_Factor <= 0.0 || this->VoxelScale_Factor > 1.0
 		|| !std::isfinite(this->VoxelScale_Min.Get()) || this->VoxelScale_Min <= 0.0 || this->VoxelScale_Min > 1.0
 		|| this->VoxelScale_Duration < 0)
@@ -193,8 +195,8 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	}
 	else if (this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0)
 	{
-		Debug::Log("VoxelScale: revision=2 state=ready factor=%.6f min=%.6f duration=%d pid=%lu tick=%lu.\n",
-			this->VoxelScale_Factor.Get(), this->VoxelScale_Min.Get(), this->VoxelScale_Duration.Get(), GetCurrentProcessId(), GetTickCount());
+		Debug::Log("VoxelScale: revision=3 state=ready factor=%.6f min=%.6f duration=%d transition=%d pid=%lu tick=%lu.\n",
+			this->VoxelScale_Factor.Get(), this->VoxelScale_Min.Get(), this->VoxelScale_Duration.Get(), this->VoxelScale_Transition.Get(), GetCurrentProcessId(), GetTickCount());
 	}
 	this->TransactMoney.Read(exINI, pSection, "TransactMoney");
 	this->TransactMoney_Display.Read(exINI, pSection, "TransactMoney.Display");
@@ -667,6 +669,7 @@ void WarheadTypeExt::Serialize(T& Stm)
 		.Process(this->VoxelScale_Factor)
 		.Process(this->VoxelScale_Min)
 		.Process(this->VoxelScale_Duration)
+		.Process(this->VoxelScale_Transition)
 		.Process(this->TransactMoney)
 		.Process(this->TransactMoney_Display)
 		.Process(this->TransactMoney_Display_Houses)

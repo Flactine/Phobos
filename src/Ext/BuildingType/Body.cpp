@@ -1,4 +1,5 @@
-﻿#include "Body.h"
+﻿#include <Misc/ConstructionPlacement.h>
+#include "Body.h"
 
 #include <EventClass.h>
 #include <TacticalClass.h>
@@ -754,6 +755,8 @@ CellStruct BuildingTypeExt::SimulatePlacingAction(BuildingTypeClass* pType, Cell
 // Not fit with *ToTile*. And function called this that requires synchronization prohibits checking *shroud*
 CellStruct BuildingTypeExt::NearbyPlacingLocation(BuildingTypeClass* pType, CellStruct cell, HouseClass* pHouse, int buildGap, bool checkAdjacent, bool checkShroud)
 {
+    const auto constructionPolicy=ConstructionPlacement::Policy(pHouse);
+    if(constructionPolicy&2){checkAdjacent=false;checkShroud=false;}
 	// Reduce performance consumption by recording cells that have already judged the conditions
 	// The key is cell index calculated by MapClass::GetCellIndex()
 	// The value is a flag group that only uses the last 8 bits
@@ -849,6 +852,7 @@ CellStruct BuildingTypeExt::NearbyPlacingLocation(BuildingTypeClass* pType, Cell
 
 	auto canBuildHere = [&](CellStruct currentCell)
 	{
+        if(constructionPolicy&1)return ConstructionProviderProximity(pType,pHouse,currentCell);
 		const auto maxX = currentCell.X + range + width;
 		const auto maxY = currentCell.Y + range + height;
 		const auto minX = currentCell.X - range;

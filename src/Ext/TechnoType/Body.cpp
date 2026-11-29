@@ -1995,6 +1995,14 @@ void TechnoTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 
 	this->TurretOffset.Read(exArtINI, pArtSection, "TurretOffset");
 	this->Voxel_Scale.Read(exArtINI, pArtSection, "Voxel.Scale");
+	this->Voxel_Scale_Max.Read(exArtINI, pArtSection, "Voxel.Scale.Max");
+	if (!std::isfinite(this->Voxel_Scale_Max.Get()) || this->Voxel_Scale_Max < 0.0)
+	{
+		this->Voxel_Scale_Max = 0.0;
+		Debug::Log("VoxelScale: revision=5 source=art reason=invalid-max fallback=unlimited pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
+	}
+	else if (this->Voxel_Scale_Max > 0.0)
+		Debug::Log("VoxelScale: revision=5 source=art state=ready max=%.6f pid=%lu tick=%lu.\n", this->Voxel_Scale_Max.Get(), GetCurrentProcessId(), GetTickCount());
 	if (!std::isfinite(this->Voxel_Scale.Get()) || this->Voxel_Scale <= 0.0
 		|| this->Voxel_Scale > std::numeric_limits<float>::max()
 		|| this->Voxel_Scale < std::numeric_limits<float>::denorm_min())
@@ -2495,6 +2503,7 @@ void TechnoTypeExt::Serialize(T& Stm)
 		.Process(this->RadarJamIgnore)
 		.Process(this->TurretOffset)
 		.Process(this->Voxel_Scale)
+		.Process(this->Voxel_Scale_Max)
 		.Process(this->TurretShadow)
 		.Process(this->ShadowIndices)
 		.Process(this->ShadowIndex_Frame)

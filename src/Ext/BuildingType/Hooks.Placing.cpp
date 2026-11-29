@@ -1,4 +1,6 @@
-#include "Body.h"
+﻿#include "Body.h"
+#include <Misc/ConstructionPlacement.h>
+#include <Utilities/Macro.h>
 
 #include <Ext/Unit/Body.h>
 #include <Ext/House/Body.h>
@@ -217,6 +219,86 @@ namespace ProximityTemp
 	BuildingTypeClass* BuildType = nullptr;
 }
 
+// ABI capability marker for the side policy maintained by Kaleidoscope.
+DEFINE_EXPORT(unsigned, Phobos_ConstructionPlacementVersion) {return 1;}
+
+namespace {
+// Same host-only filters used by the normal cell scanner; ownership and
+// BaseNormal remain native checks in that scanner.
+int ConstructionProviderFilter(BuildingClass* building,BuildingTypeClass* product,int houseIndex,bool skipDisallowed) {
+    const auto* ext=BuildingTypeExt::Fetch(building->Type);
+    if(ext->NoBuildAreaOnBuildup && building->CurrentMission==Mission::Construction)return 0;
+    const auto* target=BuildingTypeExt::Fetch(product);
+    if(!target->Adjacent_Allowed.empty() && !target->Adjacent_Allowed.Contains(building->Type))return 0;
+    if(!skipDisallowed && building->Owner->ArrayIndex==houseIndex && target->Adjacent_Disallowed.Contains(building->Type))
+        return target->Adjacent_Disallowed_Prohibit?-1:0;
+    return 1;
+}
+}
+bool BuildingTypeExt::ConstructionProviderProximity(BuildingTypeClass* type,HouseClass* owner,CellStruct origin,bool recordCells) {
+    if(!type || !owner)return false;
+    const int width=type->GetFoundationWidth(),height=type->GetFoundationHeight(false);
+    struct Candidate {BuildingClass* Building;CellStruct Cell;};
+    std::vector<Candidate> candidates;
+    for(auto* house:HouseClass::Array) {
+        if(house!=owner && !(RulesClass::Instance->BuildOffAlly && house->IsAlliedWith(owner)))continue;
+        for(auto* building:house->Buildings) {
+            if(!building || building->InLimbo || !building->Type)continue;
+            const auto range=static_cast<long long>(building->Type->Adjacent)+1;
+            if(range<=0)continue;
+            const auto base=building->GetMapCoords();
+            const auto* cells=building->GetFoundationData(true);if(!cells)continue;
+            bool found=false;CellStruct first{};
+            for(int i=0;i<4096 && cells[i]!=CellStruct{0x7fff,0x7fff};++i) {
+                const auto at=base+cells[i];
+                if(at.X<origin.X-range || at.X>=origin.X+width+range || at.Y<origin.Y-range || at.Y>=origin.Y+height+range)continue;
+                const auto* cell=MapClass::Instance.TryGetCellAt(at);
+                if(!cell || cell->GetBuilding()!=building)continue;
+                if(recordCells) {
+                    const auto filter=ConstructionProviderFilter(building,type,owner->ArrayIndex,ProximityTemp::SkipDisallowed);
+                    const bool qualified=building->Owner==owner?building->Type->BaseNormal:building->Type->EligibileForAllyBuilding;
+                    if(filter>0 && qualified)BaseNormalCells.push_back(at);
+                }
+                if(!found || at.X<first.X || (at.X==first.X && at.Y<first.Y)){found=true;first=at;}
+            }
+            if(found)candidates.push_back({building,first});
+        }
+    }
+    std::sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b){return a.Cell.X!=b.Cell.X?a.Cell.X<b.Cell.X:a.Cell.Y<b.Cell.Y;});
+    bool result=false;
+    for(const auto& candidate:candidates) {
+        auto* building=candidate.Building;
+        const int filter=ConstructionProviderFilter(building,type,owner->ArrayIndex,recordCells && ProximityTemp::SkipDisallowed);
+        if(filter<0){if(recordCells)BaseNormalCells.clear();return false;}
+        if(!filter)continue;
+        const bool qualified=building->Owner==owner?building->Type->BaseNormal:building->Type->EligibileForAllyBuilding;
+        if(qualified){result=true;if(!recordCells)return true;}
+    }
+    if(!recordCells && !result && RulesExt::Global()->CheckExtraBaseNormal) {
+        const auto* target=BuildingTypeExt::Fetch(type);const auto range=static_cast<long long>(type->Adjacent)+1;
+        for(const auto& extra:ScenarioExt::Global()->BaseNormalTechnos) {
+            auto* unit=extra->OwnerObject();if(!TechnoExt::IsActive(unit))continue;
+            const auto at=unit->GetMapCoords();
+            if(at.X<origin.X-range || at.X>=origin.X+width+range || at.Y<origin.Y-range || at.Y>=origin.Y+height+range)continue;
+            auto* t=extra->TypeExtData;auto* house=unit->Owner;
+            if(!(house==owner?t->ExtraBaseNormal.Get():RulesClass::Instance->BuildOffAlly && house->IsAlliedWith(owner) && t->ExtraBaseForAllyBuilding.Get()))continue;
+            if(!target->Adjacent_AllowedExtra.empty() && !target->Adjacent_AllowedExtra.Contains(t->OwnerObject()))continue;
+            if(target->Adjacent_DisallowedExtra.Contains(t->OwnerObject()))continue;
+            return true;
+        }
+    }
+    return result;
+}
+
+// This native function has already checked BuildingType and local owner.
+// Nine full bytes: PUSH 0 / MOV ECX,EBX / CALL GetFoundationHeight(false).
+DEFINE_HOOK(0x4A90E2, Construction_UnlimitedPlacement_Shroud, 0x9) {
+    GET_STACK(const int,index,0x34);
+    return (ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(index))&2)?0x4A919C:0;
+}
+
+
+
 
 // Buildable-upon TerrainTypes Hook #2 - Draw laser fence placement even if they are on the way.
 DEFINE_HOOK(0x6D57C1, TacticalClass_DrawLaserFencePlacement_BuildableTerrain, 0x9)
@@ -410,6 +492,12 @@ DEFINE_HOOK(0x4A8F3E, DisplayClass_BuildingProximityCheck_BeforeChecks, 0x6)
 	const auto pTypeExt = BuildingTypeExt::Fetch(pType);
 	ProximityTemp::BuildType = pType;
 	ProximityTemp::SkipDisallowed = false;
+    const auto policy=ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(houseArrayIndex));
+    if(policy&2) {
+        R->Stack<bool>(0x3C,true);ProximityTemp::Build=true;
+        return ReturnFromFunction;
+    }
+
 
 	if (pTypeExt->Adjacent_Disallowed_Prohibit && pTypeExt->Adjacent_Disallowed_ProhibitDistance > 0 && ProximityTemp::DistanceOverride == 0)
 	{
@@ -427,7 +515,14 @@ DEFINE_HOOK(0x4A8F3E, DisplayClass_BuildingProximityCheck_BeforeChecks, 0x6)
 		ProximityTemp::SkipDisallowed = true;
 	}
 
-	int distance = ProximityTemp::DistanceOverride > 0 ? ProximityTemp::DistanceOverride : pType->Adjacent;
+	if((policy&1) && ProximityTemp::DistanceOverride==0) {
+        const bool expanded=RulesExt::Global()->PlacementGrid_Expand;
+        const bool result=BuildingTypeExt::ConstructionProviderProximity(pType,HouseClass::Array.GetItemOrDefault(houseArrayIndex),*currentPosition,expanded);
+        R->Stack<int>(0x14,R->EDX<int>());R->Stack<int>(0x24,currentPosition->Y);
+        R->Stack<bool>(0x3C,result);ProximityTemp::Build=result;
+        return ReturnFromFunction;
+    }
+    int distance = ProximityTemp::DistanceOverride > 0 ? ProximityTemp::DistanceOverride : pType->Adjacent;
 	R->EAX(distance);
 	return SkipGameCode;
 }
@@ -444,35 +539,11 @@ DEFINE_HOOK(0x4A8FD7, DisplayClass_BuildingProximityCheck_BuildArea, 0x6)
 	GET(BuildingClass*, pCellBuilding, ESI);
 	GET_STACK(const int, houseArrayIndex, STACK_OFFSET(0x30, 0x8));
 
-	auto const pTypeExt = BuildingTypeExt::Fetch(pCellBuilding->Type);
-
-	if (pTypeExt->NoBuildAreaOnBuildup && pCellBuilding->CurrentMission == Mission::Construction)
-		return SkipBuilding;
-
-	auto const pTmpTypeExt = BuildingTypeExt::Fetch(ProximityTemp::BuildType);
-	auto const& pBuildingsAllowed = pTmpTypeExt->Adjacent_Allowed;
-
-	if (pBuildingsAllowed.size() > 0 && !pBuildingsAllowed.Contains(pCellBuilding->Type))
-		return SkipBuilding;
-
-	if (!ProximityTemp::SkipDisallowed && pCellBuilding->Owner->ArrayIndex == houseArrayIndex)
-	{
-		auto const& pBuildingsDisallowed = pTmpTypeExt->Adjacent_Disallowed;
-
-		if (pBuildingsDisallowed.size() > 0 && pBuildingsDisallowed.Contains(pCellBuilding->Type))
-		{
-			if (pTmpTypeExt->Adjacent_Disallowed_Prohibit)
-			{
-				R->Stack<bool>(STACK_OFFSET(0x30, 0xC), false);
-				BuildingTypeExt::BaseNormalCells.clear();
-				return ReturnFromFunction;
-			}
-			else
-			{
-				return SkipBuilding;
-			}
-		}
-	}
+    const int filter=ConstructionProviderFilter(pCellBuilding,ProximityTemp::BuildType,houseArrayIndex,ProximityTemp::SkipDisallowed);
+    if(filter==0)return SkipBuilding;
+    if(filter<0) {
+        R->Stack<bool>(STACK_OFFSET(0x30,0xC),false);BuildingTypeExt::BaseNormalCells.clear();return ReturnFromFunction;
+    }
 
 	return 0;
 }
@@ -513,7 +584,9 @@ DEFINE_HOOK(0x4A904E, MapClass_PassesProximityCheck_RestoreResult, 0x5)
 	GET_STACK(bool, canBuild, STACK_OFFSET(0x30, 0xC));
 	GET_STACK(const int, idxHouse, STACK_OFFSET(0x30, 0x8));
 
-	const bool gridExpand = RulesExt::Global()->PlacementGrid_Expand;
+	if(ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(idxHouse))&2)return 0;
+
+    const bool gridExpand = RulesExt::Global()->PlacementGrid_Expand;
 
 	if (RulesExt::Global()->CheckExtraBaseNormal && (!canBuild || gridExpand))
 	{

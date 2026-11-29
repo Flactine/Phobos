@@ -752,6 +752,13 @@ DEFINE_HOOK(0x6FF42B, TechnoClass_Fire_Anim, 0x7)
 	GET(WeaponTypeClass*, pWeapon, EBX);
 	GET_BASE(const int, wpIdx, 0xC);
 
+	// Vanilla skips SetOwnerObject for buildings (6FF435), leaving their
+	// firing anims without a house. VisibleTo=team then rejects the anim.
+	// Keep world coordinates/attachment unchanged and respect explicit
+	// MakeInfantry/CreateUnit owner rules through the existing owner helper.
+	if (pThis->WhatAmI() == AbstractType::Building && !pAnim->Owner)
+		AnimExt::SetAnimOwnerHouseKind(pAnim, pThis->Owner, nullptr, false, true);
+
 	if (pWeapon->Anim.Count > 0 && WeaponTypeExt::Fetch(pWeapon)->Anim_Update.Get(RulesExt::Global()->FiringAnim_Update))
 	{
 		const auto pAnimExt = AnimExt::Fetch(pAnim);

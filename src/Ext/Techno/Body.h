@@ -49,6 +49,13 @@ public:
 	CDTimerClass PassengerDeletionTimer;
 	double VoxelScale { 1.0 };
 	CDTimerClass VoxelScaleTimer {};
+	double VoxelScaleFrom { 1.0 };
+	CDTimerClass VoxelScaleTransitionTimer {};
+	int VoxelScaleTransitionFrames { 0 };
+	double VoxelScaleAETarget { 1.0 };
+	double VoxelScaleAEFrom { 1.0 };
+	CDTimerClass VoxelScaleAETimer {};
+	int VoxelScaleAEActiveTransition { 0 };
 	ShieldTypeClass* CurrentShieldType;
 	int LastWarpDistance;
 	int JumpjetSpeed;

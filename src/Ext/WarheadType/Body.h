@@ -29,6 +29,7 @@ public:
 	Valueable<double> VoxelScale_Factor { 1.0 };
 	Valueable<double> VoxelScale_Min { 0.25 };
 	Valueable<int> VoxelScale_Duration { 0 };
+	Valueable<int> VoxelScale_Transition { 15 };
 	Valueable<int> TransactMoney;
 	Valueable<bool> TransactMoney_Display;
 	Valueable<AffectedHouse> TransactMoney_Display_Houses;

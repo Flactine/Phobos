@@ -30,6 +30,7 @@ void TechnoExt::OnEarlyUpdate()
 	VoxelScaling::Update(this);
 	this->UpdateShield();
 	this->UpdateAttachEffects();
+	VoxelScaling::UpdateAttachEffects(this);
 	this->EatPassengers();
 	this->ApplySpawnLimitRange();
 	this->ApplyMindControlRangeLimit();
@@ -1457,6 +1458,10 @@ void TechnoExt::ExtData::UpdateAEAnimDrawingLogic()
 // Recalculates AttachEffect stat multipliers and other bonuses.
 bool TechnoExt::RecalculateStatMultipliers(AttachEffectClass* pAttachEffect)
 {
+	// Recompute this independent product from active instances. The native
+	// incremental stat callback can also run during offline/refresh transitions.
+	if (!pAttachEffect || pAttachEffect->IsActive())
+		VoxelScaling::UpdateAttachEffects(this);
 	auto const pThis = this->OwnerObject();
 	auto& pAE = this->AE;
 

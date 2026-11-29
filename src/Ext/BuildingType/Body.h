@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <Ext/TechnoType/Body.h>
 #include <Utilities/Container.h>
 #include <Utilities/TemplateDef.h>
@@ -420,6 +420,7 @@ public:
 	static std::vector<TechnoClass*> CleanOptionalTechnos;
 	static std::unordered_map<int, int> PlaceCheckedCells;
 	static bool ContainersInit;
+	static bool ConstructionProviderProximity(BuildingTypeClass* type,HouseClass* owner,CellStruct origin,bool recordCells=false);
 
 	static BuildingTypeExt* Fetch(const BuildingTypeClass* pThis)
 	{
