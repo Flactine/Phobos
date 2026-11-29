@@ -1,4 +1,4 @@
-﻿#include "Body.h"
+#include "Body.h"
 
 #include <Ext/Techno/Body.h>
 
@@ -197,6 +197,23 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	{
 		Debug::Log("VoxelScale: revision=3 state=ready factor=%.6f min=%.6f duration=%d transition=%d pid=%lu tick=%lu.\n",
 			this->VoxelScale_Factor.Get(), this->VoxelScale_Min.Get(), this->VoxelScale_Duration.Get(), this->VoxelScale_Transition.Get(), GetCurrentProcessId(), GetTickCount());
+	}
+	this->SHPScale_Factor.Read(exINI, pSection, "SHPScale.Factor");
+	this->SHPScale_Min.Read(exINI, pSection, "SHPScale.Min");
+	this->SHPScale_Duration.Read(exINI, pSection, "SHPScale.Duration");
+	this->SHPScale_Transition.Read(exINI, pSection, "SHPScale.Transition");
+	if (this->SHPScale_Transition < 0) this->SHPScale_Transition = 0;
+	if (!std::isfinite(this->SHPScale_Factor.Get()) || this->SHPScale_Factor <= 0.0 || this->SHPScale_Factor > 1.0
+		|| !std::isfinite(this->SHPScale_Min.Get()) || this->SHPScale_Min <= 0.0 || this->SHPScale_Min > 1.0
+		|| this->SHPScale_Duration < 0)
+	{
+		Debug::Log("SHPScale: revision=1 state=disabled reason=invalid-config pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
+		this->SHPScale_Factor = 1.0;
+	}
+	else if (this->SHPScale_Factor < 1.0 && this->SHPScale_Duration > 0)
+	{
+		Debug::Log("SHPScale: revision=1 state=ready factor=%.6f min=%.6f duration=%d transition=%d pid=%lu tick=%lu.\n",
+			this->SHPScale_Factor.Get(), this->SHPScale_Min.Get(), this->SHPScale_Duration.Get(), this->SHPScale_Transition.Get(), GetCurrentProcessId(), GetTickCount());
 	}
 	this->TransactMoney.Read(exINI, pSection, "TransactMoney");
 	this->TransactMoney_Display.Read(exINI, pSection, "TransactMoney.Display");
@@ -590,6 +607,7 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	// Used in WarheadTypeExt::Detonate
 	this->PossibleCellSpreadDetonate = (
 		(this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0)
+		|| (this->SHPScale_Factor < 1.0 && this->SHPScale_Duration > 0)
 		|| this->RemoveDisguise
 		|| this->RemoveMindControl
 		|| this->Shield_Break
@@ -670,6 +688,10 @@ void WarheadTypeExt::Serialize(T& Stm)
 		.Process(this->VoxelScale_Min)
 		.Process(this->VoxelScale_Duration)
 		.Process(this->VoxelScale_Transition)
+		.Process(this->SHPScale_Factor)
+		.Process(this->SHPScale_Min)
+		.Process(this->SHPScale_Duration)
+		.Process(this->SHPScale_Transition)
 		.Process(this->TransactMoney)
 		.Process(this->TransactMoney_Display)
 		.Process(this->TransactMoney_Display_Houses)

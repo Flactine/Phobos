@@ -66,6 +66,8 @@ public:
 	Valueable<PartialVector3D<int>> TurretOffset;
 	Valueable<double> Voxel_Scale { 1.0 };
 	Valueable<double> Voxel_Scale_Max { 0.0 };
+	Valueable<double> SHP_Scale { 1.0 };
+	Valueable<double> SHP_Scale_Max { 0.0 };
 	Nullable<bool> TurretShadow;
 	Valueable<int> ShadowIndex_Frame;
 	std::map<int, int> ShadowIndices;

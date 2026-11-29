@@ -4,6 +4,7 @@
 #include <Interop/AircraftMission.h>
 #include <EventClass.h>
 #include <HoverLocomotionClass.h>
+#include <WWMouseClass.h>
 #include <JumpjetLocomotionClass.h>
 #include <TunnelLocomotionClass.h>
 #include <FileFormats/HVA.h>
@@ -255,6 +256,28 @@ DEFINE_HOOK(0x4FB2DE, HouseClass_PlaceObject_HotkeyFix, 0x6)
 
 	pObject->ClearSidebarTabObject();
 
+	return 0;
+}
+
+// House::BeginPlacement initially passes the producer's cell to the native
+// foundation update. Q/W can draw that cell before the next mouse update.
+// An empty cell selects the existing native mouse resolver in 4A91B0. Keep
+// sidebar/minimap input on the old path and let native terrain/FLH handling run.
+DEFINE_HOOK(0x4FB8F3, HouseClass_BeginPlacement_InitialMouseCell, 0x5)
+{
+	if (auto* mouse = WWMouseClass::Instance)
+	{
+		Point2D point;
+		mouse->GetCoords(&point);
+		const auto& view = DSurface::ViewBounds;
+		if (point.X >= view.X && point.Y >= view.Y
+			&& point.X < view.X + view.Width && point.Y < view.Y + view.Height)
+		{
+			R->EAX(&CellStruct::Empty);
+		}
+	}
+	// Replay LEA EDX,[ESP+14h] / PUSH EAX; native caller still sets the output
+	// buffer, calls its own resolver, and selects the original producer.
 	return 0;
 }
 

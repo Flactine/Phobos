@@ -1,4 +1,5 @@
 #include <Ext/UnitType/Body.h>
+#include <Misc/SHPScale.h>
 
 DEFINE_HOOK(0x73C7AC, UnitClass_DrawAsSHP_DrawTurret_TintFix, 0x6)
 {
@@ -43,6 +44,7 @@ DEFINE_HOOK(0x73C7AC, UnitClass_DrawAsSHP_DrawTurret_TintFix, 0x6)
 	TechnoTypeExt::ApplyTurretOffset(pThisType, &mtx);
 	const double turretRad = pType->Turret ? secondaryDir.GetRadian<32>() : bodyRad;
 	mtx.RotateZ(static_cast<float>(turretRad - bodyRad));
+	mtx.Scale(static_cast<float>(SHPScaling::Get(pThis)));
 
 	const auto res = mtx.GetTranslation();
 	const auto offset = CoordStruct { static_cast<int>(res.X), static_cast<int>(-res.Y), static_cast<int>(res.Z) };

@@ -16,6 +16,7 @@
 #include <Utilities/AresHelper.h>
 #include <Utilities/AresFunctions.h>
 #include <Misc/FlyingStrings.h>
+#include <Misc/SHPScale.h>
 
 #pragma region GetTechnoType
 
@@ -1170,6 +1171,7 @@ DEFINE_HOOK(0x73C602, UnitClass_DrawSHP_WaterType_Extra, 0x6)
 	}
 
 	R->ECX(pType);
+	SHPScaling::SelectBody(pThis, R->EAX<SHPStruct*>());
 	return Continue;
 }
 

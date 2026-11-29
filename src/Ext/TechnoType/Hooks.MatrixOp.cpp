@@ -1,4 +1,4 @@
-﻿#include <JumpjetLocomotionClass.h>
+#include <JumpjetLocomotionClass.h>
 #include <TunnelLocomotionClass.h>
 #include <Utilities/AresHelper.h>
 #include <Ext/Unit/Body.h>
@@ -365,6 +365,7 @@ DEFINE_HOOK(0x73CCE1, UnitClass_DrawSHP_TurretOffest, 0x6)
 	const float angle = static_cast<float>(turretRad - bodyRad);
 	mtx.RotateZ(angle);
 
+	mtx.Scale(static_cast<float>(SHPScaling::Get(pThis)));
 	const auto res = mtx.GetTranslation();
 	const auto location = CoordStruct { static_cast<int>(res.X), static_cast<int>(-res.Y), static_cast<int>(res.Z) };
 

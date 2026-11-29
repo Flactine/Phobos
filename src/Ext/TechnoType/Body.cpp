@@ -1,4 +1,4 @@
-﻿#include <FileSystem.h>
+#include <FileSystem.h>
 #include <Locomotion/FootprintLocomotionClass.h>
 #include <EventClass.h>
 #include <FlyLocomotionClass.h>
@@ -2015,6 +2015,27 @@ void TechnoTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 		Debug::Log("VoxelScale: revision=2 source=art state=ready scale=%.6f pid=%lu tick=%lu.\n",
 			this->Voxel_Scale.Get(), GetCurrentProcessId(), GetTickCount());
 	}
+	this->SHP_Scale.Read(exArtINI, pArtSection, "SHP.Scale");
+	this->SHP_Scale_Max.Read(exArtINI, pArtSection, "SHP.Scale.Max");
+	if (!std::isfinite(this->SHP_Scale_Max.Get()) || this->SHP_Scale_Max < 0.0)
+	{
+		this->SHP_Scale_Max = 0.0;
+		Debug::Log("SHPScale: revision=1 source=art reason=invalid-max fallback=unlimited pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
+	}
+	else if (this->SHP_Scale_Max > 0.0)
+		Debug::Log("SHPScale: revision=1 source=art state=ready max=%.6f pid=%lu tick=%lu.\n", this->SHP_Scale_Max.Get(), GetCurrentProcessId(), GetTickCount());
+	if (!std::isfinite(this->SHP_Scale.Get()) || this->SHP_Scale <= 0.0
+		|| this->SHP_Scale > std::numeric_limits<float>::max()
+		|| this->SHP_Scale < std::numeric_limits<float>::denorm_min())
+	{
+		Debug::Log("SHPScale: revision=1 source=art state=disabled reason=invalid-scale pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
+		this->SHP_Scale = 1.0;
+	}
+	else if (this->SHP_Scale != 1.0)
+	{
+		Debug::Log("SHPScale: revision=1 source=art state=ready scale=%.6f pid=%lu tick=%lu.\n",
+			this->SHP_Scale.Get(), GetCurrentProcessId(), GetTickCount());
+	}
 	this->TurretShadow.Read(exArtINI, pArtSection, "TurretShadow");
 
 	if (pThis->WhatAmI() == AbstractType::UnitType && this->AircraftCarrier && Footprint::MultiCellAllowed())
@@ -2504,6 +2525,8 @@ void TechnoTypeExt::Serialize(T& Stm)
 		.Process(this->TurretOffset)
 		.Process(this->Voxel_Scale)
 		.Process(this->Voxel_Scale_Max)
+		.Process(this->SHP_Scale)
+		.Process(this->SHP_Scale_Max)
 		.Process(this->TurretShadow)
 		.Process(this->ShadowIndices)
 		.Process(this->ShadowIndex_Frame)

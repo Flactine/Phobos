@@ -1,4 +1,4 @@
-﻿#include "AttachEffectTypeClass.h"
+#include "AttachEffectTypeClass.h"
 
 #include <Ext/Rules/Body.h>
 #include <Ext/TEvent/Body.h>
@@ -185,6 +185,17 @@ void AttachEffectTypeClass::LoadFromINI(CCINIClass* pINI)
 	else if (this->VoxelScale_Multiplier != 1.0)
 		Debug::Log("VoxelScale: revision=4 source=ae state=ready multiplier=%.6f transition=%d pid=%lu tick=%lu.\n",
 			this->VoxelScale_Multiplier.Get(), this->VoxelScale_Transition.Get(), GetCurrentProcessId(), GetTickCount());
+	this->SHPScale_Multiplier.Read(exINI, pSection, "SHPScale.Multiplier");
+	this->SHPScale_Transition.Read(exINI, pSection, "SHPScale.Transition");
+	if (this->SHPScale_Transition < 0) this->SHPScale_Transition = 0;
+	if (!std::isfinite(this->SHPScale_Multiplier.Get()) || this->SHPScale_Multiplier <= 0.0)
+	{
+		this->SHPScale_Multiplier = 1.0;
+		Debug::Log("SHPScale: revision=1 source=ae state=disabled reason=invalid-multiplier pid=%lu tick=%lu.\n", GetCurrentProcessId(), GetTickCount());
+	}
+	else if (this->SHPScale_Multiplier != 1.0)
+		Debug::Log("SHPScale: revision=1 source=ae state=ready multiplier=%.6f transition=%d pid=%lu tick=%lu.\n",
+			this->SHPScale_Multiplier.Get(), this->SHPScale_Transition.Get(), GetCurrentProcessId(), GetTickCount());
 	this->ROFMultiplier.Read(exINI, pSection, "ROFMultiplier");
 	this->ROFMultiplier_ApplyOnCurrentTimer.Read(exINI, pSection, "ROFMultiplier.ApplyOnCurrentTimer");
 
@@ -252,7 +263,7 @@ void AttachEffectTypeClass::LoadFromINI(CCINIClass* pINI)
 
 	// RequiresRecalculation
 	if (this->FirepowerMultiplier != 1.0 || this->ArmorMultiplier != 1.0 || this->SpeedMultiplier != 1.0 || this->ROFMultiplier != 1.0
-		|| this->VoxelScale_Multiplier != 1.0
+		|| this->VoxelScale_Multiplier != 1.0 || this->SHPScale_Multiplier != 1.0
 		|| this->WeaponRange_Multiplier != 1.0 || this->WeaponRange_ExtraRange != 0.0 || this->Crit_Multiplier != 1.0 || this->Crit_ExtraChance != 0.0
 		|| this->DisableWeapons || this->Unkillable || this->ReflectDamage || this->Cloakable || this->ForceDecloak || this->Tint->Enabled
 		|| (this->DiscardOn & DiscardCondition::Firing) != DiscardCondition::None
@@ -352,6 +363,8 @@ void AttachEffectTypeClass::Serialize(T& Stm)
 		.Process(this->SpeedMultiplier)
 		.Process(this->VoxelScale_Multiplier)
 		.Process(this->VoxelScale_Transition)
+		.Process(this->SHPScale_Multiplier)
+		.Process(this->SHPScale_Transition)
 		.Process(this->ROFMultiplier)
 		.Process(this->ROFMultiplier_ApplyOnCurrentTimer)
 		.Process(this->Cloakable)

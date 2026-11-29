@@ -163,7 +163,8 @@ void WarheadTypeExt::Detonate(TechnoClass* pOwner, HouseClass* pHouse, BulletExt
 	this->Crit_Active = false;
 
 	const bool perTargetEffects = this->ApplyPerTargetEffectsOnDetonate.Get(RulesExt::Global()->ApplyPerTargetEffectsOnDetonate);
-	const bool voxelScale = this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0;
+	const bool voxelScale = (this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0)
+		|| (this->SHPScale_Factor < 1.0 && this->SHPScale_Duration > 0);
 	if (!perTargetEffects && !voxelScale)
 		return;
 

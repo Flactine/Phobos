@@ -41,8 +41,8 @@ namespace
 	{
 		if (!object) return false;
 		const auto kind = object->WhatAmI();
-		return (kind == AbstractType::Unit || kind == AbstractType::Aircraft)
-			&& object->GetTechnoType()->Voxel;
+		return kind == AbstractType::Unit
+			|| (kind == AbstractType::Aircraft && object->GetTechnoType()->Voxel);
 	}
 
 	void Report(const char* phase, TechnoClass* object, double before, double after, int duration)
@@ -52,7 +52,8 @@ namespace
 		{
 			++reports;
 			const auto ext = TechnoExt::Fetch(object);
-			Debug::Log("VoxelScale: revision=3 phase=%s unit=%u before=%.6f after=%.6f displayed=%.6f duration=%d transition=%d frame=%d pid=%lu tick=%lu.\n",
+			Debug::Log("%s: revision=3 phase=%s unit=%u before=%.6f after=%.6f displayed=%.6f duration=%d transition=%d frame=%d pid=%lu tick=%lu.\n",
+				object->GetTechnoType()->Voxel ? "VoxelScale" : "SHPScale",
 				phase, object->UniqueID, before, after, CurrentFactor(ext), duration, ext->VoxelScaleTransitionFrames, Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
 		}
 	}
@@ -69,16 +70,26 @@ namespace
 
 double VoxelScaling::Get(TechnoClass* object)
 {
-	if (!Supported(object)) return 1.0;
+	if (!Supported(object) || !object->GetTechnoType()->Voxel) return 1.0;
 	const auto ext = TechnoExt::Fetch(object);
 	const auto type = TechnoTypeExt::Fetch(object->GetTechnoType());
 	const double scale = type->Voxel_Scale * CurrentFactor(ext) * CurrentAEFactor(ext);
 	return type->Voxel_Scale_Max > 0.0 ? std::min(scale, type->Voxel_Scale_Max.Get()) : scale;
 }
 
+double SHPScaling::Get(TechnoClass* object)
+{
+	if (!object || object->WhatAmI() != AbstractType::Unit || object->GetTechnoType()->Voxel) return 1.0;
+	const auto ext = TechnoExt::Fetch(object);
+	const auto type = TechnoTypeExt::Fetch(object->GetTechnoType());
+	const double scale = type->SHP_Scale * CurrentFactor(ext) * CurrentAEFactor(ext);
+	return type->SHP_Scale_Max > 0.0 ? std::min(scale, type->SHP_Scale_Max.Get()) : scale;
+}
+
 void VoxelScaling::UpdateAttachEffects(TechnoExt* ext)
 {
 	if (!Supported(ext->OwnerObject())) return;
+	const bool shape = !ext->OwnerObject()->GetTechnoType()->Voxel;
 	if (ext->AttachedEffects.empty() && ext->VoxelScaleAETarget == 1.0) return;
 	double product = 1.0;
 	int transition = 0;
@@ -86,9 +97,10 @@ void VoxelScaling::UpdateAttachEffects(TechnoExt* ext)
 	{
 		if (!effect->IsActive()) continue;
 		const auto type = effect->GetType();
-		if (type->VoxelScale_Multiplier == 1.0) continue;
-		product *= type->VoxelScale_Multiplier;
-		transition = std::max(transition, type->VoxelScale_Transition.Get());
+		const double multiplier = shape ? type->SHPScale_Multiplier.Get() : type->VoxelScale_Multiplier.Get();
+		if (multiplier == 1.0) continue;
+		product *= multiplier;
+		transition = std::max(transition, shape ? type->SHPScale_Transition.Get() : type->VoxelScale_Transition.Get());
 	}
 	// Keep only the native renderer's representable positive float range.
 	product = std::clamp(product, double(std::numeric_limits<float>::denorm_min()), double(std::numeric_limits<float>::max()));
@@ -104,8 +116,8 @@ void VoxelScaling::UpdateAttachEffects(TechnoExt* ext)
 		if (reports < 64)
 		{
 			++reports;
-			Debug::Log("VoxelScale: revision=4 phase=ae-change unit=%u displayed=%.6f target=%.6f transition=%d frame=%d pid=%lu tick=%lu.\n",
-				ext->OwnerObject()->UniqueID, displayed, product, frames, Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
+			Debug::Log("%s: revision=4 phase=ae-change unit=%u displayed=%.6f target=%.6f transition=%d frame=%d pid=%lu tick=%lu.\n",
+				shape ? "SHPScale" : "VoxelScale", ext->OwnerObject()->UniqueID, displayed, product, frames, Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
 		}
 	}
 	ext->VoxelScaleAEActiveTransition = transition;
@@ -117,6 +129,12 @@ void VoxelScaling::Apply(WarheadTypeExt* warhead, HouseClass* house, TechnoClass
 		|| target->IsSinking || target->IsBeingWarpedOut()
 		|| !warhead->CanTargetHouse(house, target) || !warhead->CanAffectTarget(target))
 		return;
+	const bool shape = !target->GetTechnoType()->Voxel;
+	const double factor = shape ? warhead->SHPScale_Factor.Get() : warhead->VoxelScale_Factor.Get();
+	const double minimum = shape ? warhead->SHPScale_Min.Get() : warhead->VoxelScale_Min.Get();
+	const int duration = shape ? warhead->SHPScale_Duration.Get() : warhead->VoxelScale_Duration.Get();
+	const int transition = shape ? warhead->SHPScale_Transition.Get() : warhead->VoxelScale_Transition.Get();
+	if (factor >= 1.0 || duration <= 0) return;
 	const auto ext = TechnoExt::Fetch(target);
 	// Keep the temporary warhead factor relative to the art-defined baseline.
 	// Using Get() here would compound that baseline again on every hit.
@@ -125,18 +143,18 @@ void VoxelScaling::Apply(WarheadTypeExt* warhead, HouseClass* house, TechnoClass
 	// minimum. A hit during recovery instead starts below the displayed size.
 	const double before = ext->VoxelScaleTimer.InProgress() ? ext->VoxelScale : displayed;
 	// A larger minimum from another warhead must not enlarge an already smaller unit.
-	const double after = std::min(before, std::max(warhead->VoxelScale_Min.Get(), before * warhead->VoxelScale_Factor.Get()));
+	const double after = std::min(before, std::max(minimum, before * factor));
 	if (after != ext->VoxelScale || !ext->VoxelScaleTimer.InProgress()
-		|| ext->VoxelScaleTransitionFrames != warhead->VoxelScale_Transition.Get())
+		|| ext->VoxelScaleTransitionFrames != transition)
 	{
 		ext->VoxelScaleFrom = displayed;
-		ext->VoxelScaleTransitionFrames = warhead->VoxelScale_Transition;
+		ext->VoxelScaleTransitionFrames = transition;
 		ext->VoxelScaleTransitionTimer.Start(ext->VoxelScaleTransitionFrames);
 	}
 	ext->VoxelScale = after;
-	ext->VoxelScaleTimer.Start(warhead->VoxelScale_Duration);
+	ext->VoxelScaleTimer.Start(duration);
 	target->MarkForRedraw();
-	Report("hit", target, before, after, warhead->VoxelScale_Duration);
+	Report("hit", target, before, after, duration);
 }
 
 void VoxelScaling::Update(TechnoExt* ext)

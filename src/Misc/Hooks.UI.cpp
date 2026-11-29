@@ -11,6 +11,7 @@
 #include <Ext/SWType/Body.h>
 
 #include <Misc/FlyingStrings.h>
+#include <Misc/SightEdges.h>
 
 #include <New/Entity/BannerClass.h>
 
@@ -493,7 +494,10 @@ DEFINE_HOOK(0x4F4480, GScreenClass_DrawOnTop_Start, 0x8)
 				&& !(Unsorted::CurrentFrame % Phobos::Config::SkipFrameDelay);
 		};
 
-	return shouldSkipDraw() ? SkipDraw : 0;
+	if (shouldSkipDraw())
+		return SkipDraw;
+	SightEdges::Flush();
+	return 0;
 }
 
 DEFINE_HOOK(0x69A317, SessionClass_PlayerColorIndexToColorSchemeIndex, 0x0)

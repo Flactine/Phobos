@@ -1,5 +1,8 @@
-﻿#include <Phobos.h>
+#include <Phobos.h>
 #include <Misc/LightConvFix.h>
+#include <Misc/BuildRange.h>
+#include <Misc/SightEdges.h>
+#include <Misc/SHPScale.h>
 
 #include <LoadOptionsClass.h>
 
@@ -356,6 +359,9 @@ DEFINE_HOOK(0x7258D0, AnnounceInvalidPointer, 0x6)
 
 DEFINE_HOOK(0x685659, Scenario_ClearClasses, 0xa)
 {
+	SightEdges::Clear();
+	SHPScaling::Clear();
+	BuildRange::Clear();
 	LightConv_Reset();
 	PhobosTypeRegistry::Clear();
 	return 0;

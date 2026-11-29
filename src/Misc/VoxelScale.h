@@ -12,3 +12,10 @@ namespace VoxelScaling
 	void Update(TechnoExt* extension);
 	void UpdateAttachEffects(TechnoExt* extension);
 }
+
+// SHP units share the existing per-instance timer/interpolation state. The
+// representation-specific configuration and renderer remain separate.
+namespace SHPScaling
+{
+	double Get(TechnoClass* object);
+}

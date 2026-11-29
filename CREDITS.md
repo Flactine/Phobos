@@ -1047,3 +1047,4 @@ This page lists all the individual contributions to the project by their author.
   - Remove the 128 techno limit when executing a command
   - Raise the 16 nodes limit for planning node mode and the 128 total unit limit for a planning order to 256
 - **ABCZ (CZHczhABCZ)** - Passengers Cameo Display
+- **IronShock** - Build range colour fill, ported and optimized from [Phobos-Global-Crisis](https://github.com/IronShock/Phobos-Global-Crisis/commit/40052229e48e68a80808ab736f37293b30a6ee86).

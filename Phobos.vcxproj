@@ -305,6 +305,9 @@
     <ClCompile Include="src\Locomotion\TestLocomotionClass.cpp" />
     <!-- src\Misc -->
     <ClCompile Include="src\Misc\BlittersFix.cpp" />
+    <ClCompile Include="src\Misc\BuildRange.cpp" />
+    <ClCompile Include="src\Misc\SightEdges.cpp" />
+    <ClCompile Include="src\Misc\SHPScale.cpp" />
     <ClCompile Include="src\Misc\ExceptionHandler.cpp" />
     <ClCompile Include="src\Misc\ExceptionHandler.Dialog.cpp" />
     <ClCompile Include="src\Misc\ExceptionHandler.Report.cpp" />
@@ -620,6 +623,9 @@
     <ClInclude Include="src\New\Type\Affiliated\TypeConvertGroup.h" />
     <!-- src\Utilities -->
     <ClInclude Include="src\Utilities\Anchor.h" />
+    <ClInclude Include="src\Misc\BuildRange.h" />
+    <ClInclude Include="src\Misc\SightEdges.h" />
+    <ClInclude Include="src\Misc\SHPScale.h" />
     <ClInclude Include="src\Utilities\AresFunctions.h" />
     <ClInclude Include="src\Utilities\AresHelper.h" />
     <ClInclude Include="src\Utilities\Interpolation.h" />

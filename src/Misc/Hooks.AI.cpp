@@ -9,6 +9,7 @@
 #include <Interop/FogOwner.h>
 #include <Misc/FoggedVoxel.h>
 #include "FoggedViewport.h"
+#include "SightEdges.h"
 
 #pragma region SmudgeUpdate
 
@@ -726,6 +727,7 @@ DEFINE_HOOK(0x4A9CA0, DisplayClass_RevealFogShroud_Reimplement, 0x8)
 
 	const auto pCell = pThis->GetCellAt(*pCellStruct);
 	const auto flags = pCell->Flags;
+	const auto oldAltFlags = pCell->AltFlags;
 
 	const bool edgeNotRevealed = !(flags & CellFlags::EdgeRevealed);
 	const bool shouldRadarRedraw = edgeNotRevealed || !(pCell->AltFlags & AltCellFlags::Mapped);
@@ -830,6 +832,12 @@ DEFINE_HOOK(0x4A9CA0, DisplayClass_RevealFogShroud_Reimplement, 0x8)
 	if ((pCell->Flags & CellFlags::EdgeRevealed) && edgeNotRevealed && ScenarioClass::Instance->SpecialFlags.FogOfWar)
 		pCell->CleanFog();
 
+	// Ares can reveal thousands of cells in one call. Neighbour caches that
+	// were computed earlier in that call must be checked after all flags settle.
+	if (shouldRedraw || (pCell->Flags & CellFlags::Revealed) != (flags & CellFlags::Revealed)
+		|| (pCell->AltFlags & AltCellFlags::Clear) != (oldAltFlags & AltCellFlags::Clear))
+		SightEdges::Queue(pCell);
+
 	return SkipGameCode;
 }
 
@@ -838,6 +846,7 @@ DEFINE_HOOK(0x4A9DF1, DisplayClass_MapCellFoggedness_NoUpdate, 0x6)
 	enum { SkipGameCode = 0x4A9DFE };
 
 	GET(CellFlags, flags, EAX);
+	const auto oldFlags = flags;
 
 	R->ECX(!(flags & CellFlags::EdgeRevealed));
 
@@ -846,6 +855,8 @@ DEFINE_HOOK(0x4A9DF1, DisplayClass_MapCellFoggedness_NoUpdate, 0x6)
 		flags |= CellFlags::EdgeRevealed;
 
 	R->EAX(flags);
+	if ((flags & CellFlags::Revealed) != (oldFlags & CellFlags::Revealed))
+		SightEdges::Queue(R->EDI<CellClass*>());
 
 	return SkipGameCode;
 }

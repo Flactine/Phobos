@@ -3,6 +3,7 @@
 #include <Ext/Building/Body.h>
 #include <Ext/Rules/Body.h>
 #include <Ext/Scenario/Body.h>
+#include <Misc/BuildRange.h>
 
 DEFINE_HOOK(0x460285, BuildingTypeClass_LoadFromINI_Muzzle, 0x6)
 {
@@ -68,6 +69,7 @@ DEFINE_HOOK(0x458623, BuildingClass_KillOccupiers_Replace_MuzzleFix, 0x7)
 
 DEFINE_HOOK(0x6D528A, TacticalClass_DrawPlacement_PlacementPreview, 0x6)
 {
+	BuildRange::Draw();
 	if (Phobos::Config::DrawAdjacentBoundary)
 		BuildingTypeExt::DrawAdjacentLines();
 

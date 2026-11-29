@@ -114,6 +114,8 @@ public:
 	Valueable<double> SpeedMultiplier;
 	Valueable<double> VoxelScale_Multiplier { 1.0 };
 	Valueable<int> VoxelScale_Transition { 15 };
+	Valueable<double> SHPScale_Multiplier { 1.0 };
+	Valueable<int> SHPScale_Transition { 15 };
 	Valueable<double> ROFMultiplier;
 	Valueable<bool> ROFMultiplier_ApplyOnCurrentTimer;
 	Valueable<bool> Cloakable;

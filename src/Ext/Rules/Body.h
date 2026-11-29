@@ -63,6 +63,14 @@ public:
 		Nullable<TranslucencyLevel> PlacementGrid_TranslucencyWithPreview;
 		Valueable<bool> PlacementPreview;
 		TranslucencyLevel PlacementPreview_Translucency;
+		Valueable<bool> BuildRange_Fill;
+		Valueable<bool> BuildRange_DisableYellow;
+		Valueable<bool> BuildRange_DisableRed;
+		Valueable<ColorStruct> BuildRange_LegalColor;
+		Valueable<ColorStruct> BuildRange_BlockedColor;
+		Valueable<ColorStruct> BuildRange_OccupiedColor;
+		Valueable<int> BuildRange_FillOpacity;
+		Valueable<int> BuildRange_RefreshFrames;
 
 		Valueable<bool> SuperWeaponTimer_Percentage;
 		Valueable<bool> SuperWeaponSidebar_AllowByDefault;
@@ -815,6 +823,14 @@ public:
 			, PlacementGrid_TranslucencyWithPreview { }
 			, PlacementPreview { false }
 			, PlacementPreview_Translucency { 75 }
+			, BuildRange_Fill { false }
+			, BuildRange_DisableYellow { false }
+			, BuildRange_DisableRed { false }
+			, BuildRange_LegalColor { { 0, 255, 0 } }
+			, BuildRange_BlockedColor { { 255, 255, 0 } }
+			, BuildRange_OccupiedColor { { 255, 0, 0 } }
+			, BuildRange_FillOpacity { 5 }
+			, BuildRange_RefreshFrames { 15 }
 
 			, SuperWeaponTimer_Percentage { false }
 			, SuperWeaponSidebar_AllowByDefault { false }

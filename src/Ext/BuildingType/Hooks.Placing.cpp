@@ -220,7 +220,23 @@ namespace ProximityTemp
 }
 
 // ABI capability marker for the side policy maintained by Kaleidoscope.
-DEFINE_EXPORT(unsigned, Phobos_ConstructionPlacementVersion) {return 1;}
+ConstructionPlacement::PreviewScope::PreviewScope()
+    : Distance(ProximityTemp::DistanceOverride),Skip(ProximityTemp::SkipDisallowed),
+      Build(ProximityTemp::Build),Exist(ProximityTemp::Exist),Mouse(ProximityTemp::Mouse),
+      Cell(ProximityTemp::CurrentCell),Type(ProximityTemp::BuildType)
+{
+    Cells.swap(BuildingTypeExt::BaseNormalCells);
+    ProximityTemp::DistanceOverride=0;
+}
+ConstructionPlacement::PreviewScope::~PreviewScope()
+{
+    Cells.swap(BuildingTypeExt::BaseNormalCells);
+    ProximityTemp::DistanceOverride=Distance;ProximityTemp::SkipDisallowed=Skip;
+    ProximityTemp::Build=Build;ProximityTemp::Exist=Exist;ProximityTemp::Mouse=Mouse;
+    ProximityTemp::CurrentCell=Cell;ProximityTemp::BuildType=Type;
+}
+
+DEFINE_EXPORT(unsigned, Phobos_ConstructionPlacementVersion) {return 2;}
 
 namespace {
 // Same host-only filters used by the normal cell scanner; ownership and
@@ -293,8 +309,9 @@ bool BuildingTypeExt::ConstructionProviderProximity(BuildingTypeClass* type,Hous
 // This native function has already checked BuildingType and local owner.
 // Nine full bytes: PUSH 0 / MOV ECX,EBX / CALL GetFoundationHeight(false).
 DEFINE_HOOK(0x4A90E2, Construction_UnlimitedPlacement_Shroud, 0x9) {
+    GET(BuildingTypeClass*,type,EBX);
     GET_STACK(const int,index,0x34);
-    return (ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(index))&2)?0x4A919C:0;
+    return (ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(index),type)&2)?0x4A919C:0;
 }
 
 
@@ -492,7 +509,7 @@ DEFINE_HOOK(0x4A8F3E, DisplayClass_BuildingProximityCheck_BeforeChecks, 0x6)
 	const auto pTypeExt = BuildingTypeExt::Fetch(pType);
 	ProximityTemp::BuildType = pType;
 	ProximityTemp::SkipDisallowed = false;
-    const auto policy=ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(houseArrayIndex));
+    const auto policy=ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(houseArrayIndex),pType);
     if(policy&2) {
         R->Stack<bool>(0x3C,true);ProximityTemp::Build=true;
         return ReturnFromFunction;
@@ -584,7 +601,7 @@ DEFINE_HOOK(0x4A904E, MapClass_PassesProximityCheck_RestoreResult, 0x5)
 	GET_STACK(bool, canBuild, STACK_OFFSET(0x30, 0xC));
 	GET_STACK(const int, idxHouse, STACK_OFFSET(0x30, 0x8));
 
-	if(ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(idxHouse))&2)return 0;
+	if(ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(idxHouse),ProximityTemp::BuildType)&2)return 0;
 
     const bool gridExpand = RulesExt::Global()->PlacementGrid_Expand;
 

@@ -755,7 +755,7 @@ CellStruct BuildingTypeExt::SimulatePlacingAction(BuildingTypeClass* pType, Cell
 // Not fit with *ToTile*. And function called this that requires synchronization prohibits checking *shroud*
 CellStruct BuildingTypeExt::NearbyPlacingLocation(BuildingTypeClass* pType, CellStruct cell, HouseClass* pHouse, int buildGap, bool checkAdjacent, bool checkShroud)
 {
-    const auto constructionPolicy=ConstructionPlacement::Policy(pHouse);
+    const auto constructionPolicy=ConstructionPlacement::Policy(pHouse,pType);
     if(constructionPolicy&2){checkAdjacent=false;checkShroud=false;}
 	// Reduce performance consumption by recording cells that have already judged the conditions
 	// The key is cell index calculated by MapClass::GetCellIndex()
