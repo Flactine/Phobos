@@ -14,6 +14,8 @@ namespace
 {
 int CaptureDelayFor(InfantryTypeExt* engineer, BuildingClass* target)
 {
+	if (engineer->Engineer_CaptureDelay_IgnoreNeutral && target->Owner->IsNeutral())
+		return 0;
 	const auto building = BuildingTypeExt::Fetch(target->Type);
 	return building ? building->Engineer_CaptureDelay.Get(engineer->Engineer_CaptureDelay.Get())
 		: engineer->Engineer_CaptureDelay.Get();
