@@ -580,6 +580,49 @@ DEFINE_HOOK(0x701E18, TechnoClass_ReceiveDamage_ReflectDamage, 0x7)
 		}
 	}
 
+	if (pSource && pSource != pThis && TechnoExt::Fetch(pSource)->AE.Vampire)
+	{
+		const auto pSourceExt = TechnoExt::Fetch(pSource);
+
+		for (auto const& attachEffect : pSourceExt->AttachedEffects)
+		{
+			if (!attachEffect->IsActive())
+				continue;
+
+			const auto pType = attachEffect->GetType();
+			if (!pType->Vampire || attachEffect->VampireTimer.InProgress()
+				|| pType->Vampire_Chance < ScenarioClass::Instance->Random.RandomDouble()
+				|| !EnumFunctions::IsTechnoEligible(pThis, pType->Vampire_AffectsTarget, true)
+				|| !EnumFunctions::CanTargetHouse(pType->Vampire_AffectsHouse, pSource->Owner, pThis->Owner))
+				continue;
+
+			const int healing = pType->Vampire_Override.Get(static_cast<int>(*pDamage * pType->Vampire_Multiplier));
+			if (healing <= 0)
+				continue;
+
+			TechnoClass* pHealer = pSource;
+			HouseClass* pHealerHouse = pSource->Owner;
+			if (pType->Vampire_UseInvokerAsOwner)
+			{
+				pHealer = attachEffect->GetInvoker();
+				pHealerHouse = pHealer ? pHealer->Owner : nullptr;
+			}
+
+			if (!pHealer || !pHealerHouse || !EnumFunctions::CanTargetHouse(pType->Vampire_AffectsHouse, pHealerHouse, pThis->Owner))
+				continue;
+
+			const auto pWH = pType->Vampire_Warhead.Get(RulesClass::Instance->C4Warhead);
+			int healingDamage = -healing;
+			if (pType->Vampire_Warhead_Detonate)
+				WarheadTypeExt::DetonateAt(pWH, pHealer, pHealer, healingDamage, pHealerHouse);
+			else
+				pHealer->ReceiveDamage(&healingDamage, 0, pWH, pSource, false, false, pHealerHouse);
+
+			if (pType->Vampire_Delay > 0)
+				attachEffect->VampireTimer.Start(pType->Vampire_Delay);
+		}
+	}
+
 	if (pExt->AE.HasOnDamageDiscardables)
 	{
 		for (auto const& attachEffect : pExt->AttachedEffects)

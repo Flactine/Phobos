@@ -236,6 +236,17 @@ void AttachEffectTypeClass::LoadFromINI(CCINIClass* pINI)
 	this->ReflectDamage_Override.Read(exINI, pSection, "ReflectDamage.Override");
 	this->ReflectDamage_UseInvokerAsOwner.Read(exINI, pSection, "ReflectDamage.UseInvokerAsOwner");
 
+	this->Vampire.Read(exINI, pSection, "Vampire");
+	this->Vampire_Warhead.Read(exINI, pSection, "Vampire.Warhead");
+	this->Vampire_Warhead_Detonate.Read(exINI, pSection, "Vampire.Warhead.Detonate");
+	this->Vampire_Multiplier.Read(exINI, pSection, "Vampire.Multiplier");
+	this->Vampire_AffectsHouse.Read(exINI, pSection, "Vampire.AffectsHouse");
+	this->Vampire_AffectsTarget.Read(exINI, pSection, "Vampire.AffectsTarget");
+	this->Vampire_Chance.Read(exINI, pSection, "Vampire.Chance");
+	this->Vampire_Delay.Read(exINI, pSection, "Vampire.Delay");
+	this->Vampire_Override.Read(exINI, pSection, "Vampire.Override");
+	this->Vampire_UseInvokerAsOwner.Read(exINI, pSection, "Vampire.UseInvokerAsOwner");
+
 	this->DisableWeapons.Read(exINI, pSection, "DisableWeapons");
 	this->Unkillable.Read(exINI, pSection, "Unkillable");
 	this->LaserTrail_Type.Read(exINI, pSection, "LaserTrail.Type");
@@ -265,7 +276,7 @@ void AttachEffectTypeClass::LoadFromINI(CCINIClass* pINI)
 	if (this->FirepowerMultiplier != 1.0 || this->ArmorMultiplier != 1.0 || this->SpeedMultiplier != 1.0 || this->ROFMultiplier != 1.0
 		|| this->VoxelScale_Multiplier != 1.0 || this->SHPScale_Multiplier != 1.0
 		|| this->WeaponRange_Multiplier != 1.0 || this->WeaponRange_ExtraRange != 0.0 || this->Crit_Multiplier != 1.0 || this->Crit_ExtraChance != 0.0
-		|| this->DisableWeapons || this->Unkillable || this->ReflectDamage || this->Cloakable || this->ForceDecloak || this->Tint->Enabled
+		|| this->DisableWeapons || this->Unkillable || this->ReflectDamage || this->Vampire || this->Cloakable || this->ForceDecloak || this->Tint->Enabled
 		|| (this->DiscardOn & DiscardCondition::Firing) != DiscardCondition::None
 		|| (this->DiscardOn & DiscardCondition::ReceivedDamage) != DiscardCondition::None
 		|| (this->DiscardOn & DiscardCondition::OwnerChange) != DiscardCondition::None)
@@ -389,6 +400,16 @@ void AttachEffectTypeClass::Serialize(T& Stm)
 		.Process(this->ReflectDamage_Delay)
 		.Process(this->ReflectDamage_Override)
 		.Process(this->ReflectDamage_UseInvokerAsOwner)
+		.Process(this->Vampire)
+		.Process(this->Vampire_Warhead)
+		.Process(this->Vampire_Warhead_Detonate)
+		.Process(this->Vampire_Multiplier)
+		.Process(this->Vampire_AffectsHouse)
+		.Process(this->Vampire_AffectsTarget)
+		.Process(this->Vampire_Chance)
+		.Process(this->Vampire_Delay)
+		.Process(this->Vampire_Override)
+		.Process(this->Vampire_UseInvokerAsOwner)
 		.Process(this->DisableWeapons)
 		.Process(this->Unkillable)
 		.Process(this->LaserTrail_Type)
