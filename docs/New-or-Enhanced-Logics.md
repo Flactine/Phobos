@@ -77,6 +77,7 @@ This page describes all the engine features that are either new and introduced b
   - `ReflectDamage` can be set to true to have any positive damage dealt to the object the effect is attached to be reflected back to the attacker. `ReflectDamage.Warhead` determines which Warhead is used to deal the damage, defaults to `[CombatDamage] -> C4Warhead`. If `ReflectDamage.Warhead.Detonate` is set to true, the Warhead is fully detonated instead of used to simply deal damage. `ReflectDamage.Chance` determines the chance of reflection. `ReflectDamage.Multiplier` is a multiplier to the damage received and then reflected back, while `ReflectDamage.Override` directly overrides the damage. Already reflected damage cannot be further reflected back.
     - Warheads can prevent reflect damage from occuring by setting `SuppressReflectDamage` to true. `SuppressReflectDamage.Types` can control which AttachEffectTypes' reflect damage is suppressed, if none are listed then all of them are suppressed. `SuppressReflectDamage.Groups` does the same thing but for all AttachEffectTypes in the listed groups.
     - `ReflectDamage.UseInvokerAsOwner` can be used to set the house and TechnoType that created the effect (e.g firer of the weapon that applied it) as the reflected damage's owner & invoker instead of the object the effect is attached to.
+  - `Vampire` can be set to true to heal the object that has the effect after it deals positive damage. `Vampire.Warhead` determines which Warhead is used for the healing, defaulting to `[CombatDamage] -> C4Warhead`. `Vampire.Warhead.Detonate` controls whether the Warhead is fully detonated. `Vampire.Multiplier` and `Vampire.Override` control the healing amount. `Vampire.AffectsHouse` controls which house relationships can trigger the effect. `Vampire.AffectsTarget` limits the target types that can be drained and accepts `none|infantry|units|aircraft|buildings|all`. `Vampire.Chance`, `Vampire.Delay` and `Vampire.UseInvokerAsOwner` follow the corresponding `ReflectDamage` settings.
   - `DisableWeapons` can be used to disable ability to fire any and all weapons.
     - On TechnoTypes with `OpenTopped=true`, `OpenTopped.CheckTransportDisableWeapons` can be set to true to make passengers not be able to fire out if transport's weapons are disabled by `DisableWeapons`. `[General] -> OpenTopped.CheckTransportDisableWeapons` defines its global default value.
   - `Unkillable` can be used to prevent the techno from being killed by taken damage (minimum health will be 1).
@@ -201,6 +202,16 @@ ReflectDamage.AffectsHouse=all                     ; List of Affected House Enum
 ReflectDamage.Chance=1.0                           ; floating point value
 ReflectDamage.Override=                            ; integer
 ReflectDamage.UseInvokerAsOwner=false              ; boolean
+Vampire=false                                      ; boolean
+Vampire.Warhead=                                   ; WarheadType
+Vampire.Warhead.Detonate=false                     ; WarheadType
+Vampire.Multiplier=1.0                             ; floating point value, percents or absolute
+Vampire.AffectsHouse=all                           ; List of Affected House Enumeration
+Vampire.AffectsTarget=all                          ; List of Affected Target Enumeration (none|infantry|units|aircraft|buildings|all)
+Vampire.Chance=1.0                                 ; floating point value
+Vampire.Delay=0                                    ; integer
+Vampire.Override=                                  ; integer
+Vampire.UseInvokerAsOwner=false                    ; boolean
 DisableWeapons=false                               ; boolean
 Unkillable=false                                   ; boolean
 LaserTrail.Type=                                   ; LaserTrailType

@@ -158,6 +158,7 @@ public:
 	int ReceivedDamageCount;
 	CDTimerClass ArmorMultiplierTimer;
 	CDTimerClass ReflectDamageTimer;
+	CDTimerClass VampireTimer;
 };
 
 // Container for TechnoClass-specific AttachEffect fields.
@@ -174,6 +175,7 @@ struct AttachEffectTechnoProperties
 	bool HasRangeModifier;
 	bool HasTint;
 	bool ReflectDamage;
+	bool Vampire;
 	bool HasOnFireDiscardables;
 	bool HasOnDamageDiscardables;
 	bool HasOwnerChangeDiscardables;
@@ -192,6 +194,7 @@ struct AttachEffectTechnoProperties
 		, HasRangeModifier { false }
 		, HasTint { false }
 		, ReflectDamage { false }
+		, Vampire { false }
 		, HasOnFireDiscardables { false }
 		, HasOwnerChangeDiscardables { false }
 		, HasRestrictedArmorMultipliers { false }

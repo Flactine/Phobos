@@ -140,6 +140,16 @@ public:
 	Valueable<int> ReflectDamage_Delay;
 	Nullable<int> ReflectDamage_Override;
 	Valueable<bool> ReflectDamage_UseInvokerAsOwner;
+	Valueable<bool> Vampire;
+	Nullable<WarheadTypeClass*> Vampire_Warhead;
+	Valueable<bool> Vampire_Warhead_Detonate;
+	Valueable<double> Vampire_Multiplier;
+	Valueable<AffectedHouse> Vampire_AffectsHouse;
+	Valueable<AffectedTarget> Vampire_AffectsTarget;
+	Valueable<double> Vampire_Chance;
+	Valueable<int> Vampire_Delay;
+	Nullable<int> Vampire_Override;
+	Valueable<bool> Vampire_UseInvokerAsOwner;
 	Valueable<bool> DisableWeapons;
 	Valueable<bool> Unkillable;
 	ValueableIdx<LaserTrailTypeClass> LaserTrail_Type;
@@ -230,6 +240,16 @@ public:
 		, ReflectDamage_Delay { 0 }
 		, ReflectDamage_Override {}
 		, ReflectDamage_UseInvokerAsOwner { false }
+		, Vampire { false }
+		, Vampire_Warhead {}
+		, Vampire_Warhead_Detonate { false }
+		, Vampire_Multiplier { 1.0 }
+		, Vampire_AffectsHouse { AffectedHouse::All }
+		, Vampire_AffectsTarget { AffectedTarget::All }
+		, Vampire_Chance { 1.0 }
+		, Vampire_Delay { 0 }
+		, Vampire_Override {}
+		, Vampire_UseInvokerAsOwner { false }
 		, DisableWeapons { false }
 		, Unkillable { false }
 		, LaserTrail_Type { -1 }

@@ -1478,6 +1478,7 @@ bool TechnoExt::RecalculateStatMultipliers(AttachEffectClass* pAttachEffect)
 		pAE.HasRangeModifier |= (type->WeaponRange_ExtraRange != 0.0 || type->WeaponRange_Multiplier != 0.0);
 		pAE.HasTint |= TintTypeClass::IsEnabled(type->Tint.get());
 		pAE.ReflectDamage |= type->ReflectDamage;
+		pAE.Vampire |= type->Vampire;
 		pAE.HasOnFireDiscardables |= (type->DiscardOn & DiscardCondition::Firing) != DiscardCondition::None;
 		pAE.HasOnDamageDiscardables |= (type->DiscardOn & DiscardCondition::ReceivedDamage) != DiscardCondition::None;
 		pAE.HasOwnerChangeDiscardables |= (type->DiscardOn & DiscardCondition::OwnerChange) != DiscardCondition::None;
@@ -1502,6 +1503,7 @@ bool TechnoExt::RecalculateStatMultipliers(AttachEffectClass* pAttachEffect)
 	bool hasRangeModifier = false;
 	bool hasTint = false;
 	bool reflectsDamage = false;
+	bool vampire = false;
 	bool hasOnFireDiscardables = false;
 	bool hasOnDamageDiscardables = false;
 	bool hasOwnerChangeDiscardables = false;
@@ -1530,6 +1532,7 @@ bool TechnoExt::RecalculateStatMultipliers(AttachEffectClass* pAttachEffect)
 		hasRangeModifier |= (type->WeaponRange_ExtraRange != 0.0 || type->WeaponRange_Multiplier != 0.0);
 		hasTint |= TintTypeClass::IsEnabled(type->Tint.get());
 		reflectsDamage |= type->ReflectDamage;
+		vampire |= type->Vampire;
 		hasOnFireDiscardables |= (type->DiscardOn & DiscardCondition::Firing) != DiscardCondition::None;
 		hasOnDamageDiscardables |= (type->DiscardOn & DiscardCondition::ReceivedDamage) != DiscardCondition::None;
 		hasOwnerChangeDiscardables |= (type->DiscardOn & DiscardCondition::OwnerChange) != DiscardCondition::None;
@@ -1547,6 +1550,7 @@ bool TechnoExt::RecalculateStatMultipliers(AttachEffectClass* pAttachEffect)
 	pAE.HasRangeModifier = hasRangeModifier;
 	pAE.HasTint = hasTint;
 	pAE.ReflectDamage = reflectsDamage;
+	pAE.Vampire = vampire;
 	pAE.HasOnFireDiscardables = hasOnFireDiscardables;
 	pAE.HasOnDamageDiscardables = hasOnDamageDiscardables;
 	pAE.HasOwnerChangeDiscardables = hasOwnerChangeDiscardables;

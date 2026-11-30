@@ -1448,6 +1448,9 @@ void AttachEffectClass::TransferAttachedEffects(TechnoClass* pSource, TechnoClas
 
 				if (type->ReflectDamage_Delay > 0 && attachEffect->ReflectDamageTimer.HasTimeLeft())
 					pAE->ReflectDamageTimer.Start(attachEffect->ReflectDamageTimer.GetTimeLeft());
+
+				if (type->Vampire_Delay > 0 && attachEffect->VampireTimer.HasTimeLeft())
+					pAE->VampireTimer.Start(attachEffect->VampireTimer.GetTimeLeft());
 			}
 		}
 
@@ -1547,6 +1550,7 @@ bool AttachEffectClass::Serialize(T& Stm)
 		.Process(this->ReceivedDamageCount)
 		.Process(this->ArmorMultiplierTimer)
 		.Process(this->ReflectDamageTimer)
+		.Process(this->VampireTimer)
 		.Success();
 }
 
