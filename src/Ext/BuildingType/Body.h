@@ -86,6 +86,7 @@ public:
 	Valueable<SHPStruct*> PlaceBuilding_DirectionShape;
 	CustomPalette PlaceBuilding_DirectionPalette;
 	Valueable<bool> PlaceBuilding_Extra;
+	Valueable<bool> PlaceBuilding_CountAsMain;
 	Valueable<bool> CanBuildUnderUnits;
 
 	Valueable<bool> AggressiveStance_Exempt;
@@ -263,6 +264,7 @@ public:
 		, PlaceBuilding_DirectionShape { nullptr }
 		, PlaceBuilding_DirectionPalette {}
 		, PlaceBuilding_Extra { false }
+		, PlaceBuilding_CountAsMain { true }
 		, CanBuildUnderUnits { false }
 		, AircraftDockingDirs {}
 		, FactoryPlant_AllowTypes {}

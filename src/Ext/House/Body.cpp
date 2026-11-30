@@ -1,6 +1,7 @@
 ﻿#include "Body.h"
 
 #include <Ext/SWType/Body.h>
+#include <Misc/PlaceBuildingIdentity.h>
 #include <Ext/Techno/Body.h>
 #include <Ext/Scenario/Body.h>
 
@@ -972,6 +973,7 @@ void HouseExt::LoadFromStream(PhobosStreamReader& Stm)
 {
 	AbstractExt::LoadFromStream(Stm);
 	this->Serialize(Stm);
+	PlaceBuildingIdentity::Bind(this->OwnerObject());
 }
 
 void HouseExt::SaveToStream(PhobosStreamWriter& Stm)
@@ -1541,6 +1543,7 @@ DEFINE_HOOK(0x4F6532, HouseClass_CTOR, 0x5)
 	GET(HouseClass*, pItem, EAX);
 
 	HouseExt::ExtMap.TryAllocate(pItem);
+	PlaceBuildingIdentity::Bind(pItem);
 	HouseExt::CalculatePowerSurplus(pItem);
 
 	return 0;
@@ -1557,6 +1560,7 @@ DEFINE_HOOK(0x4F7371, HouseClass_DTOR, 0x6)
 		pExt->ClearAIDefenseFactory();
 
 	HouseExt::ExtMap.Remove(pItem);
+	PlaceBuildingIdentity::Unbind(pItem);
 
 	return 0;
 }

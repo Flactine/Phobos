@@ -283,7 +283,7 @@ DEFINE_HOOK(0x6A9BC5, StripClass_Draw_DrawGreyCameoExtraCover, 0x6)
 		{
 			auto getBuildingCount = [pBuildingType, pTypeExt]()
 			{
-				if (!pTypeExt->PlaceBuilding_Extra)
+				if (!pTypeExt->PlaceBuilding_Extra || pTypeExt->PlaceBuilding_CountAsMain)
 					return HouseExt::CountOwnedPresentWithDeployOrUpgrade(HouseClass::CurrentPlayer, pBuildingType, true);
 
 				int count = 0;

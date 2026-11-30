@@ -4,6 +4,7 @@
 #include <Misc/BuildRange.h>
 #include <Misc/SightEdges.h>
 #include <Misc/SHPScale.h>
+#include <Misc/PlaceBuildingIdentity.h>
 #include <algorithm>
 
 #include <ScenarioClass.h>
@@ -967,6 +968,7 @@ void RulesExt::ExtData::InitializeAfterAllLoaded()
 	BuildRange::ReportConfiguration();
 	SightEdges::ReportConfiguration();
 	SHPScaling::ReportConfiguration();
+	PlaceBuildingIdentity::Configure();
 	const auto pRules = RulesClass::Instance;
 
 	// tint color
@@ -1596,6 +1598,7 @@ void RulesExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
 {
 	SightEdges::Clear();
 	SHPScaling::Clear();
+	PlaceBuildingIdentity::Invalidate();
 	BuildRange::Clear();
 	Extension<RulesClass>::LoadFromStream(Stm);
 	this->Serialize(Stm);

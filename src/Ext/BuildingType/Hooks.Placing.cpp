@@ -1799,11 +1799,20 @@ DEFINE_HOOK(0x73946C, UnitClass_TryToDeploy_CleanUpDeploySpace, 0x6)
 	GET(UnitClass* const, pThis, EBP);
 	GET(CellStruct, topLeftCell, ESI);
 
+	const auto pBuildingType = UnitExt::GetDeployBuildingType(pThis);
 	if (!RulesExt::Global()->ExtendedBuildingPlacing)
-		return 0;
+	{
+		if (pBuildingType == pThis->Type->DeploysInto)
+			return 0;
+		if (pBuildingType->GetFoundationWidth() > 2 || pBuildingType->GetFoundationHeight(false) > 2)
+			topLeftCell -= CellStruct { 1, 1 };
+		R->Stack<CellStruct>(STACK_OFFSET(0x28, -0x14), topLeftCell);
+		// Native TryToDeploy has already removed the vehicle occupation and
+		// passes a null owner to CanCreateHere at this point.
+		return pBuildingType->CanCreateHere(topLeftCell, nullptr) ? CanDeploy : CanNotDeploy;
+	}
 
 	const auto pTechnoExt = TechnoExt::Fetch(pThis);
-	const auto pBuildingType = pThis->Type->DeploysInto;
 	const auto pHouseExt = HouseExt::Fetch(pThis->Owner);
 	auto& vec = pHouseExt->OwnedDeployingUnits;
 
@@ -2154,7 +2163,7 @@ DEFINE_HOOK(0x6D504C, TacticalClass_DrawPlacement_DrawPlacingPreview, 0x6)
 
 			for (const auto& pUnit : pHouseExt->OwnedDeployingUnits)
 			{
-				const auto pType = pUnit->Type->DeploysInto;
+				const auto pType = UnitExt::GetDeployBuildingType(pUnit);
 
 				if (!pType)
 					continue;

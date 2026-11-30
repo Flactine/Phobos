@@ -308,6 +308,7 @@
     <ClCompile Include="src\Misc\BuildRange.cpp" />
     <ClCompile Include="src\Misc\SightEdges.cpp" />
     <ClCompile Include="src\Misc\SHPScale.cpp" />
+    <ClCompile Include="src\Misc\PlaceBuildingIdentity.cpp" />
     <ClCompile Include="src\Misc\ExceptionHandler.cpp" />
     <ClCompile Include="src\Misc\ExceptionHandler.Dialog.cpp" />
     <ClCompile Include="src\Misc\ExceptionHandler.Report.cpp" />
@@ -626,6 +627,7 @@
     <ClInclude Include="src\Misc\BuildRange.h" />
     <ClInclude Include="src\Misc\SightEdges.h" />
     <ClInclude Include="src\Misc\SHPScale.h" />
+    <ClInclude Include="src\Misc\PlaceBuildingIdentity.h" />
     <ClInclude Include="src\Utilities\AresFunctions.h" />
     <ClInclude Include="src\Utilities\AresHelper.h" />
     <ClInclude Include="src\Utilities\Interpolation.h" />

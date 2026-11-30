@@ -18,6 +18,29 @@ DEFINE_HOOK(0x700ED0, TechnoClass_AllowDeployControlledMCV, 0x6)// UnitClass::Ca
 
 #pragma endregion
 
+// TryToDeploy reloads DeploysInto at each of these points. Substitute the
+// selected form without mutating the shared UnitType, including failure flush.
+DEFINE_HOOK(0x73952F, UnitClass_Deploy_FormFlush, 0x6)
+{
+	GET(UnitClass*, unit, EBP);
+	R->ECX(UnitExt::GetDeployBuildingType(unit));
+	return 0x739535;
+}
+
+DEFINE_HOOK(0x7395C0, UnitClass_Deploy_FormFacing, 0x6)
+{
+	GET(UnitClass*, unit, EBP);
+	R->ECX(UnitExt::GetDeployBuildingType(unit));
+	return 0x7395C6;
+}
+
+DEFINE_HOOK(0x7396BA, UnitClass_Deploy_FormCreate, 0x6)
+{
+	GET(UnitClass*, unit, EBP);
+	R->EDX(UnitExt::GetDeployBuildingType(unit));
+	return 0x7396C0;
+}
+
 static inline void TransferMindControlOnDeploy(TechnoClass* pTechnoFrom, TechnoClass* pTechnoTo)
 {
 	const auto pAnimType = pTechnoFrom->MindControlRingAnim

@@ -5,6 +5,7 @@
 #include <Ext/House/Body.h>
 #include <Ext/Scenario/Body.h>
 #include <Ext/UnitType/Body.h>
+#include <Ext/BuildingType/Body.h>
 #include <Utilities/AresFunctions.h>
 
 UnitExt::ExtContainer UnitExt::ExtMap;
@@ -303,13 +304,33 @@ bool UnitExt::SimpleDeployerAllowedToDeploy(UnitClass* pThis, bool defaultValue,
 	return true;
 }
 
-// Checks if vehicle can deploy into a building at its current location. If unit has no DeploysInto set returns noDeploysIntoDefaultValue (def = false) instead.
+BuildingTypeClass* UnitExt::GetDeployBuildingType(UnitClass* pThis)
+{
+	auto* type = pThis ? pThis->Type->DeploysInto : nullptr;
+	if (type)
+	{
+		auto* ext = BuildingTypeExt::Fetch(type);
+		if (ext->PlaceBuilding_Extra)
+		{
+			auto* cell = pThis->GetCell();
+			// Deployment has a fixed native facing. Resolve from that facing,
+			// not the changing vehicle facing while it turns to deploy.
+			const size_t direction = DirStruct(static_cast<DirType>(type->DeployFacing)).GetFacing<32>();
+			if (auto* form = ext->GetAnotherPlacingType(direction,
+				cell && cell->LandType == LandType::Water))
+				return form;
+		}
+	}
+	return type;
+}
+
+// Checks if the selected deployment form fits. No DeploysInto returns the supplied default.
 bool UnitExt::CanDeployIntoBuilding(UnitClass* pThis, bool noDeploysIntoDefaultValue)
 {
 	if (!pThis)
 		return false;
 
-	auto const pDeployType = pThis->Type->DeploysInto;
+	auto const pDeployType = GetDeployBuildingType(pThis);
 
 	if (!pDeployType)
 		return noDeploysIntoDefaultValue;

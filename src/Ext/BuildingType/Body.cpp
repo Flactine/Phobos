@@ -1,5 +1,6 @@
 ﻿#include <Misc/ConstructionPlacement.h>
 #include "Body.h"
+#include <Misc/PlaceBuildingIdentity.h>
 
 #include <EventClass.h>
 #include <TacticalClass.h>
@@ -1477,6 +1478,8 @@ void BuildingTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->PlaceBuilding_DirectionShape.Read(exINI, pSection, "PlaceBuilding.DirectionShape");
 	this->PlaceBuilding_DirectionPalette.LoadFromINI(pINI, pSection, "PlaceBuilding.DirectionPalette");
 	this->PlaceBuilding_Extra.Read(exINI, pSection, "PlaceBuilding.Extra");
+	this->PlaceBuilding_CountAsMain.Read(exINI, pSection, "PlaceBuilding.CountAsMain");
+	PlaceBuildingIdentity::Invalidate();
 	this->CanBuildUnderUnits.Read(exINI, pSection, "CanBuildUnderUnits");
 
 	this->FactoryPlant_AllowTypes.Read(exINI, pSection, "FactoryPlant.AllowTypes");
@@ -1754,6 +1757,7 @@ void BuildingTypeExt::Serialize(T& Stm)
 		.Process(this->PlaceBuilding_DirectionShape)
 		.Process(this->PlaceBuilding_DirectionPalette)
 		.Process(this->PlaceBuilding_Extra)
+		.Process(this->PlaceBuilding_CountAsMain)
 		.Process(this->CanBuildUnderUnits)
 		.Process(this->AircraftDockingDirs)
 		.Process(this->AircraftDockingDir_DefaultToPoseDir)
@@ -1850,6 +1854,7 @@ void BuildingTypeExt::Serialize(T& Stm)
 
 void BuildingTypeExt::LoadFromStream(PhobosStreamReader& Stm)
 {
+	PlaceBuildingIdentity::Invalidate();
 	TechnoTypeExt::LoadFromStream(Stm);
 	this->Serialize(Stm);
 }

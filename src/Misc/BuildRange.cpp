@@ -65,6 +65,7 @@ namespace
 
 	struct BuildRangeCandidate
 	{
+		size_t Variant = 0;
 		CellStruct Anchor;
 		bool Valid = false;
 	};
@@ -135,6 +136,15 @@ namespace
 		}
 	};
 
+	struct BuildRangeVariant
+	{
+		BuildingTypeClass* Type = nullptr;
+		std::vector<CellStruct> Foundation;
+		std::vector<CellStruct> FoundationData;
+		CellStruct CenterOffset {};
+		std::vector<BYTE> Blocked;
+	};
+
 	struct BuildRangeStatic
 	{
 		int MinX = 0;
@@ -144,10 +154,23 @@ namespace
 		std::vector<BYTE> Range;
 		std::vector<BYTE> Red;
 		std::vector<std::uint32_t> LegalCount;
-		std::vector<CellStruct> Foundation;
+		std::vector<BuildRangeVariant> Variants;
+		size_t LandVariant = 0, WaterVariant = 0;
 		std::vector<BuildRangeCandidate> Candidates;
 		std::vector<std::vector<std::uint32_t>> CellCandidates;
 		std::vector<BuildRangeCellSnapshot> Snapshots;
+	};
+
+	struct BuildRangeJob
+	{
+		BuildRangeStatic Static;
+		BuildRangeData Data;
+		size_t Cursor = 0;
+		int Stage = 0;
+		bool Pending = false;
+		DWORD Started = 0;
+		unsigned Slices = 0;
+		unsigned MaxSliceUs = 0;
 	};
 
 	struct BuildRangeFillRect
@@ -198,6 +221,7 @@ namespace
 		bool Valid = false;
 	};
 
+	BuildRangeJob PendingBuildRange;
 	BuildRangeData CachedBuildRangeData;
 	BuildRangeStatic CachedBuildRangeStatic;
 	BuildingTypeClass* CachedBuildRangeType = nullptr;
@@ -512,8 +536,8 @@ namespace
 	}
 
 	// Invert the native isometric projection over the viewport and native map
-	// elevation range. Only the unlimited policy needs this bound: its legal
-	// range is the whole map, but cells outside this window cannot be drawn.
+	// elevation range. Include foundations and shore dependencies outside the
+	// viewport so clipping the work cannot remove visible legal coverage.
 	void UnlimitedRangeBounds(int& minX, int& minY, int& maxX, int& maxY, int margin)
 	{
 		const auto view = DSurface::ViewBounds;
@@ -537,323 +561,215 @@ namespace
 		maxX = std::min(511, maxX + margin); maxY = std::min(511, maxY + margin);
 	}
 
-	BuildRangeData BuildBuildRangeData(
-		BuildingTypeClass* pType,
-		HouseClass* pOwner,
-		BuildRangeStatic& staticOut)
+	// Select both terrain forms for the current orientation. A missing list
+	// inherits the main, just like the placement cursor.
+	std::vector<BuildingTypeClass*> RangeForms(BuildingTypeClass* main, size_t direction)
 	{
-		BuildRangeData result;
-		staticOut = BuildRangeStatic {};
+		auto* ext = BuildingTypeExt::Fetch(main);
+		auto land = ext->PlaceBuilding_Extra ? ext->GetAnotherPlacingType(direction, false) : nullptr;
+		auto water = ext->PlaceBuilding_Extra ? ext->GetAnotherPlacingType(direction, true) : nullptr;
+		return { land ? land : main, water ? water : main };
+	}
 
-		if (!pType || !DisplayClass::Instance.CurrentFoundation_Data)
-			return result;
+	size_t RangeVariantAt(const BuildRangeStatic& data, CellStruct center)
+	{
+		auto* cell = MapClass::Instance.TryGetCellAt(center);
+		return cell && cell->LandType == LandType::Water ? data.WaterVariant : data.LandVariant;
+	}
 
-		if (!pOwner || (pType->Adjacent < 0 && !(ConstructionPlacement::Policy(pOwner, pType) & 3)))
-			return result;
+	bool CandidateTerrainMatches(const BuildRangeStatic& data, const BuildRangeCandidate& candidate)
+	{
+		return candidate.Variant == RangeVariantAt(data,
+			candidate.Anchor + data.Variants[candidate.Variant].CenterOffset);
+	}
 
-		// Copy the foundation data so the placement checks cannot disturb the
-		// active foundation used by the game.
-		std::vector<CellStruct> foundationData;
-		for (auto pCell = DisplayClass::Instance.CurrentFoundation_Data;
-			!IsFoundationSentinel(*pCell); ++pCell)
+	void BeginBuildRange(BuildingTypeClass* main, HouseClass* owner, size_t direction)
+	{
+		PendingBuildRange = {};
+		auto& job = PendingBuildRange;
+		auto& result = job.Data;
+		auto& data = job.Static;
+		job.Pending = true;
+		job.Started = GetTickCount();
+		const auto forms = RangeForms(main, direction);
+		for (size_t i = 0; i < forms.size(); ++i)
 		{
-			foundationData.push_back(*pCell);
+			if (i && forms[i] == forms[0])
+				continue;
+			BuildRangeVariant variant;
+			variant.Type = forms[i];
+			const auto* cells = forms[i]->GetFoundationData(true);
+			if (!cells) continue;
+			for (; !IsFoundationSentinel(*cells); ++cells)
+				variant.Foundation.push_back(*cells);
+			if (variant.Foundation.empty()) continue;
+			variant.FoundationData = variant.Foundation;
+			variant.FoundationData.push_back({0x7FFF, 0x7FFF});
+			// Same native bounds query and integer centering as 4A8BF0.
+			const auto size = DisplayClass::Instance.FoundationBoundsSize(variant.FoundationData.data());
+			variant.CenterOffset = { static_cast<short>((size.X - 1) / 2), static_cast<short>((size.Y - 1) / 2) };
+			data.Variants.push_back(std::move(variant));
 		}
-
-		if (foundationData.empty())
-			return result;
-
-		foundationData.push_back(CellStruct { 0x7FFF, 0x7FFF });
-
-		std::vector<CellStruct> foundation(
-			foundationData.begin(), foundationData.end() - 1);
-
-		staticOut.Foundation = foundation;
-
-		const unsigned policy = ConstructionPlacement::Policy(pOwner, pType);
-		const int adjacent = std::max(0, pType->Adjacent);
-		const int foundationWidth = std::max(1, static_cast<int>(pType->GetFoundationWidth()));
-		const int foundationHeight = std::max(1, static_cast<int>(pType->GetFoundationHeight(false)));
-
-		int minX = std::numeric_limits<int>::max();
-		int minY = std::numeric_limits<int>::max();
-		int maxX = std::numeric_limits<int>::min();
-		int maxY = std::numeric_limits<int>::min();
-
-		if (policy & 2)
-			UnlimitedRangeBounds(minX, minY, maxX, maxY, foundationWidth + foundationHeight + 2);
-		else
+		if (data.Variants.empty()) { job.Pending = false; return; }
+		data.WaterVariant = data.Variants.size() - 1;
+		int margin = 2;
+		int minX = 512, minY = 512, maxX = -1, maxY = -1;
+		for (const auto& variant : data.Variants)
 		{
-			auto addBounds = [&](CellStruct at, int width, int height, int radius)
+			auto* type = variant.Type;
+			const auto policy = ConstructionPlacement::Policy(owner, type);
+			const int width = std::max(1, int(type->GetFoundationWidth()));
+			const int height = std::max(1, int(type->GetFoundationHeight(false)));
+			margin = std::max(margin, width + height + 2);
+			if (policy & 2) { minX = minY = 0; maxX = maxY = 511; continue; }
+			auto addBounds = [&](CellStruct at, int w, int h, int radius)
 			{
-				// Wide arithmetic also handles legacy very large Adjacent values.
-				const auto margin = static_cast<long long>(radius) + foundationWidth + foundationHeight + width + height + 2;
-				minX = std::min(minX, static_cast<int>(std::max(0ll, at.X - margin)));
-				minY = std::min(minY, static_cast<int>(std::max(0ll, at.Y - margin)));
-				maxX = std::max(maxX, static_cast<int>(std::min(511ll, at.X + width + margin)));
-				maxY = std::max(maxY, static_cast<int>(std::min(511ll, at.Y + height + margin)));
+				const auto pad = static_cast<long long>(std::max(0, radius)) + width + height + w + h + 2;
+				minX = std::min(minX, int(std::max(0ll, at.X - pad)));
+				minY = std::min(minY, int(std::max(0ll, at.Y - pad)));
+				maxX = std::max(maxX, int(std::min(511ll, at.X + w + pad)));
+				maxY = std::max(maxY, int(std::min(511ll, at.Y + h + pad)));
 			};
-			ForEachRangeBuilding(pOwner, [&](BuildingClass* building)
+			ForEachRangeBuilding(owner, [&](BuildingClass* building)
 			{
 				addBounds(building->GetMapCoords(), building->Type->GetFoundationWidth(),
-					building->Type->GetFoundationHeight(false), policy & 1 ? std::max(0, building->Type->Adjacent) : adjacent);
+					building->Type->GetFoundationHeight(false), policy & 1 ? building->Type->Adjacent : type->Adjacent);
 			});
 			if (RulesExt::Global()->CheckExtraBaseNormal)
 				for (auto* extra : ScenarioExt::Global()->BaseNormalTechnos)
 				{
 					auto* unit = extra->OwnerObject();
-					if (unit && (unit->Owner == pOwner || (RulesClass::Instance->BuildOffAlly && unit->Owner->IsAlliedWith(pOwner))))
-						addBounds(unit->GetMapCoords(), 1, 1, adjacent);
+					if (unit && (unit->Owner == owner || (RulesClass::Instance->BuildOffAlly && unit->Owner->IsAlliedWith(owner))))
+						addBounds(unit->GetMapCoords(), 1, 1, type->Adjacent);
 				}
 		}
+		// Clip computation, not the displayed range. The halo includes every
+		// foundation that can cover a visible cell, plus shore dependencies.
+		int vx, vy, ex, ey;
+		UnlimitedRangeBounds(vx, vy, ex, ey, margin);
+		minX = std::max(minX, vx); minY = std::max(minY, vy);
+		maxX = std::min(maxX, ex); maxY = std::min(maxY, ey);
+		if (minX > maxX || minY > maxY) { job.Pending = false; return; }
+		result.MinX = data.MinX = minX; result.MinY = data.MinY = minY;
+		result.Width = data.Width = maxX - minX + 1;
+		result.Height = data.Height = maxY - minY + 1;
+		const size_t count = size_t(result.Width) * result.Height;
+		data.Range.assign(count, 0); data.Red.assign(count, 0);
+		data.LegalCount.assign(count, 0); data.CellCandidates.resize(count); data.Snapshots.resize(count);
+		for (auto& variant : data.Variants) variant.Blocked.assign(count, 1);
+		result.Cells.assign(count, BuildRangeCellType::None); result.Heights.assign(count, 0);
+	}
 
-		if (minX > maxX || minY > maxY)
-			return result;
-
-
-		result.MinX = minX;
-		result.MinY = minY;
-		result.Width = maxX - minX + 1;
-		result.Height = maxY - minY + 1;
-
-		if (result.Width <= 0 || result.Height <= 0)
-			return result;
-
-		constexpr BYTE FlagRange = 0x01;
-		constexpr BYTE FlagLegal = 0x02;
-		constexpr BYTE FlagOccupied = 0x04;
-		constexpr BYTE FlagFogged = 0x08;
-
-		const size_t cellCount = static_cast<size_t>(result.Width)
-			* static_cast<size_t>(result.Height);
-
-		std::vector<BYTE> flags(cellCount, 0);
-		std::vector<BuildRangeCandidate> candidates;
-
-		auto markFlag = [&](int x, int y, BYTE flag)
-		{
-			if (x < result.MinX || x >= result.MinX + result.Width
-				|| y < result.MinY || y >= result.MinY + result.Height)
-			{
-				return;
-			}
-
-			flags[BuildRangeIndex(result, x, y)] |= flag;
+	bool ContinueBuildRange(HouseClass* owner)
+	{
+		auto& job = PendingBuildRange;
+		if (!job.Pending) return true;
+		auto& data = job.Static;
+		auto& result = job.Data;
+		const size_t count = result.Cells.size();
+		LARGE_INTEGER start, now;
+		static const LONGLONG frequency = [] { LARGE_INTEGER value; QueryPerformanceFrequency(&value); return value.QuadPart; }();
+		QueryPerformanceCounter(&start);
+		++job.Slices;
+		auto recordSlice = [&] {
+			QueryPerformanceCounter(&now);
+			job.MaxSliceUs = std::max(job.MaxSliceUs,
+				static_cast<unsigned>((now.QuadPart - start.QuadPart) * 1000000 / frequency));
 		};
-
-		// The yellow base is the engine's actual Adjacent neighbourhood. A 1x1
-		// proximity check gives us every cell in that neighbourhood, including
-		// cells the current building's larger foundation cannot cover alone.
-		for (int y = result.MinY; y < result.MinY + result.Height; ++y)
+		auto inside = [&](CellStruct at) { return at.X >= data.MinX && at.Y >= data.MinY
+			&& at.X < data.MinX + data.Width && at.Y < data.MinY + data.Height; };
+		do
 		{
-			for (int x = result.MinX; x < result.MinX + result.Width; ++x)
+			const size_t index = job.Cursor % count;
+			const CellStruct at { short(data.MinX + index % data.Width), short(data.MinY + index / data.Width) };
+			if (job.Stage == 0)
 			{
-				CellStruct candidate { static_cast<short>(x), static_cast<short>(y) };
-				CellStruct singleCellFoundation[] = {
-					{ 0, 0 },
-					{ 0x7FFF, 0x7FFF }
-				};
-
-				if (MapClass::Instance.CellExists(candidate)
-					&& DisplayClass::Instance.PassesProximityCheck(
-						pType, pOwner->ArrayIndex, singleCellFoundation, &candidate))
-				{
-					markFlag(x, y, FlagRange);
-				}
+				auto* cell = MapClass::Instance.TryGetCellAt(at);
+				data.Snapshots[index] = CaptureBuildRangeCellSnapshot(cell);
+				if (cell) result.Heights[index] = cell->GetCellCoords().Z;
+				for (auto& variant : data.Variants)
+					variant.Blocked[index] = IsBuildRangeCellBlocked(cell, variant.Type, owner);
+				data.Red[index] = data.Variants[RangeVariantAt(data, at)].Blocked[index];
+				if (++job.Cursor == count) { job.Cursor = 0; ++job.Stage; }
 			}
-		}
-
-		for (int y = result.MinY; y < result.MinY + result.Height; ++y)
-		{
-			for (int x = result.MinX; x < result.MinX + result.Width; ++x)
+			else if (job.Stage == 1)
 			{
-				CellStruct candidate { static_cast<short>(x), static_cast<short>(y) };
-
-				// Proximity is the cheaper rejection test; only run the full
-				// terrain/occupancy check for candidates that are near a base.
-				if (!DisplayClass::Instance.PassesProximityCheck(
-					pType, pOwner->ArrayIndex, foundationData.data(), &candidate))
+				bool range = MapClass::Instance.CellExists(at);
+				for (const auto& variant : data.Variants)
 				{
-					continue;
+					CellStruct single[] = {{0, 0}, {0x7FFF, 0x7FFF}};
+					auto anchor = at;
+					if (range && !DisplayClass::Instance.PassesProximityCheck(variant.Type, owner->ArrayIndex, single, &anchor)) range = false;
 				}
-
-				bool allInBounds = true;
-
-				for (auto const& offset : foundation)
+				data.Range[index] = range;
+				if (++job.Cursor == count) { job.Cursor = 0; ++job.Stage; }
+			}
+			else if (job.Stage == 2)
+			{
+				const size_t variantIndex = job.Cursor / count;
+				auto& variant = data.Variants[variantIndex];
+				const auto center = at + variant.CenterOffset;
+				bool inBounds = true;
+				for (const auto& offset : variant.Foundation)
+					if (!inside(at + offset) || !MapClass::Instance.CellExists(at + offset)) { inBounds = false; break; }
+				bool inRange = inBounds;
+				for (auto& form : data.Variants)
 				{
-					const CellStruct cell {
-						static_cast<short>(candidate.X + offset.X),
-						static_cast<short>(candidate.Y + offset.Y)
-					};
-
-					if (!MapClass::Instance.CellExists(cell)
-						|| cell.X < result.MinX || cell.X >= result.MinX + result.Width
-						|| cell.Y < result.MinY || cell.Y >= result.MinY + result.Height)
+					auto anchor = center - form.CenterOffset;
+					if (inRange && !DisplayClass::Instance.PassesProximityCheck(form.Type, owner->ArrayIndex, form.FoundationData.data(), &anchor)) inRange = false;
+				}
+				if (inRange)
+				{
+					BuildRangeCandidate candidate;
+					candidate.Anchor = at; candidate.Variant = variantIndex;
+					bool clear = CandidateTerrainMatches(data, candidate);
+					for (const auto& offset : variant.Foundation)
+						if (variant.Blocked[BuildRangeIndex(data, at.X + offset.X, at.Y + offset.Y)]) { clear = false; break; }
+					auto anchor = at;
+					candidate.Valid = clear && variant.Type->CanPlaceHere(&anchor, owner);
+					const auto candidateIndex = static_cast<std::uint32_t>(data.Candidates.size());
+					data.Candidates.push_back(candidate);
+					for (const auto& offset : variant.Foundation)
 					{
-						allInBounds = false;
-						break;
+						const auto cell = at + offset;
+						const int covered = BuildRangeIndex(data, cell.X, cell.Y);
+						// Both forms passed the distance check at this center.
+						data.Range[covered] = 1;
+						if (candidate.Valid) ++data.LegalCount[covered];
+						for (int dy = -1; dy <= 1; ++dy)
+							for (int dx = -1; dx <= 1; ++dx)
+							{
+								const CellStruct neighbour { short(cell.X + dx), short(cell.Y + dy) };
+								if (inside(neighbour)) data.CellCandidates[BuildRangeIndex(data, neighbour.X, neighbour.Y)].push_back(candidateIndex);
+							}
 					}
-
+					// Selection uses the center cell, which can be outside an
+					// irregular foundation. Track it as a dependency too.
+					if (inside(center)) data.CellCandidates[BuildRangeIndex(data, center.X, center.Y)].push_back(candidateIndex);
 				}
-
-				if (!allInBounds)
-					continue;
-
-				for (auto const& offset : foundation)
-					markFlag(candidate.X + offset.X, candidate.Y + offset.Y, FlagRange);
-
-				// Always use the engine's actual placement check. Naval
-				// buildings are no longer validated with a reduced custom
-				// check, so green range now matches what the engine accepts.
-				const bool canPlace = pType->CanPlaceHere(&candidate, pOwner);
-
-				BuildRangeCandidate candidateEntry;
-				candidateEntry.Anchor = candidate;
-				candidateEntry.Valid = canPlace;
-				candidates.push_back(candidateEntry);
-
-				if (canPlace)
-				{
-					for (auto const& offset : foundation)
-						markFlag(candidate.X + offset.X, candidate.Y + offset.Y, FlagLegal);
-				}
+				if (++job.Cursor == count * data.Variants.size()) { job.Cursor = 0; ++job.Stage; }
 			}
-		}
-
-		result.Heights.assign(cellCount, 0);
-
-		// Red is the cell-level actual unbuildable test. It covers terrain,
-		// trees/rocks, water, cliffs, overlays, walls, buildings and ground
-		// units/infantry in one check.
-		for (int y = result.MinY; y < result.MinY + result.Height; ++y)
-		{
-			for (int x = result.MinX; x < result.MinX + result.Width; ++x)
-			{
-				const int index = BuildRangeIndex(result, x, y);
-
-				if ((flags[index] & FlagRange) == 0)
-					continue;
-
-				const auto pCell = MapClass::Instance.TryGetCellAt(
-					CellStruct { static_cast<short>(x), static_cast<short>(y) });
-
-				if (pCell)
-				{
-					result.Heights[index] = pCell->GetCellCoords().Z;
-
-					// Hide native fog and black/unexplored shroud cells. Normal
-					// visible cells have Foggedness == -1 and are mapped.
-					if (pCell->Foggedness != -1 || pCell->IsShrouded())
-					{
-						flags[index] |= FlagFogged;
-					}
-				}
-
-				if (IsBuildRangeCellBlocked(pCell, pType, pOwner))
-					flags[index] |= FlagOccupied;
-			}
-		}
-
-		staticOut.MinX = result.MinX;
-		staticOut.MinY = result.MinY;
-		staticOut.Width = result.Width;
-		staticOut.Height = result.Height;
-		staticOut.Range.assign(cellCount, 0);
-		staticOut.Red.assign(cellCount, 0);
-		staticOut.LegalCount.assign(cellCount, 0);
-		staticOut.Candidates = std::move(candidates);
-		staticOut.CellCandidates.assign(cellCount, {});
-		staticOut.Snapshots.resize(cellCount);
-
-		for (std::uint32_t candidateIndex = 0;
-			candidateIndex < staticOut.Candidates.size(); ++candidateIndex)
-		{
-			const auto& candidate = staticOut.Candidates[candidateIndex];
-
-			for (auto const& offset : staticOut.Foundation)
-			{
-				const CellStruct cell {
-					static_cast<short>(candidate.Anchor.X + offset.X),
-					static_cast<short>(candidate.Anchor.Y + offset.Y)
-				};
-
-				const int index = BuildRangeIndex(result, cell.X, cell.Y);
-
-				if (candidate.Valid)
-					++staticOut.LegalCount[index];
-
-				// A changed cell can affect placement of a nearby foundation
-				// through bibs, shore rules or adjacent occupancy. Map the
-				// candidate into its 3x3 neighbourhood so those candidates are
-				// revalidated as well.
-				for (int dy = -1; dy <= 1; ++dy)
-				{
-					for (int dx = -1; dx <= 1; ++dx)
-					{
-						const int nx = cell.X + dx;
-						const int ny = cell.Y + dy;
-
-						if (nx < result.MinX || nx >= result.MinX + result.Width
-							|| ny < result.MinY || ny >= result.MinY + result.Height)
-						{
-							continue;
-						}
-
-						staticOut.CellCandidates[
-							BuildRangeIndex(result, nx, ny)].push_back(candidateIndex);
-					}
-				}
-			}
-		}
-
-		for (size_t i = 0; i < cellCount; ++i)
-		{
-			if ((flags[i] & FlagRange) == 0 && staticOut.CellCandidates[i].empty())
-				continue;
-
-			staticOut.Range[i] = (flags[i] & FlagRange) != 0;
-			staticOut.Red[i] = (flags[i] & FlagOccupied) != 0;
-
-			const int x = result.MinX + static_cast<int>(i % result.Width);
-			const int y = result.MinY + static_cast<int>(i / result.Width);
-			staticOut.Snapshots[i] = CaptureBuildRangeCellSnapshot(
-				MapClass::Instance.TryGetCellAt(
-					CellStruct { static_cast<short>(x), static_cast<short>(y) }));
-		}
-
-		const auto pRules = RulesExt::Global();
-		const bool disableRed = pRules->BuildRange_DisableRed;
-		const bool disableYellow = pRules->BuildRange_DisableYellow;
-
-		result.Cells.resize(cellCount);
-
-		for (size_t i = 0; i < cellCount; ++i)
-		{
-			if (flags[i] & FlagFogged)
-				result.Cells[i] = BuildRangeCellType::None;
-			else if (disableRed)
-			{
-				// With red disabled the whole actual range is presented as
-				// buildable green. This also overrides DisableYellow.
-				result.Cells[i] = (flags[i] & FlagRange) != 0
-					? BuildRangeCellType::Legal
-					: BuildRangeCellType::None;
-			}
-			else if (flags[i] & FlagOccupied)
-				result.Cells[i] = BuildRangeCellType::Occupied;
-			else if (flags[i] & FlagLegal)
-				result.Cells[i] = BuildRangeCellType::Legal;
-			else if (flags[i] & FlagRange)
-				result.Cells[i] = disableYellow
-					? BuildRangeCellType::Occupied
-					: BuildRangeCellType::Blocked;
 			else
-				result.Cells[i] = BuildRangeCellType::None;
-		}
-
-		RebuildBuildRangeEdges(result);
-
-		return result;
+			{
+				const auto* rules = RulesExt::Global();
+				result.Cells[index] = !data.Snapshots[index].Visible ? BuildRangeCellType::None : GetBuildRangeDisplayType(
+					data.Range[index] != 0, data.Red[index] != 0, data.LegalCount[index], rules->BuildRange_DisableRed, rules->BuildRange_DisableYellow);
+				// Avoid duplicate candidate notifications for overlapping 3x3 dependencies.
+				auto& dependencies = data.CellCandidates[index];
+				std::sort(dependencies.begin(), dependencies.end());
+				dependencies.erase(std::unique(dependencies.begin(), dependencies.end()), dependencies.end());
+				if (++job.Cursor == count)
+				{
+					RebuildBuildRangeEdges(result);
+					recordSlice();
+					job.Pending = false;
+					return true;
+				}
+			}
+			QueryPerformanceCounter(&now);
+		} while (now.QuadPart - start.QuadPart < frequency / 500); // ~2 ms per rendered frame, between native queries.
+		recordSlice();
+		return false;
 	}
 
 	void RebuildBuildRangeEdges(BuildRangeData& result)
@@ -1317,7 +1233,8 @@ namespace
 					}
 				}
 
-				const bool red = IsBuildRangeCellBlocked(pCell, pType, pOwner);
+				const bool red = IsBuildRangeCellBlocked(pCell,
+					rangeStatic.Variants[RangeVariantAt(rangeStatic, {short(x), short(y)})].Type, pOwner);
 
 				if (rangeStatic.Red[index] != static_cast<BYTE>(red ? 1 : 0))
 					rangeStatic.Red[index] = red ? 1 : 0;
@@ -1336,15 +1253,16 @@ namespace
 		for (auto const candidateIndex : dirtyCandidates)
 		{
 			auto& candidate = rangeStatic.Candidates[candidateIndex];
-			const bool valid = ValidateBuildRangeCandidate(
-				pType, pOwner, candidate.Anchor, rangeStatic.Foundation);
+			const auto& variant = rangeStatic.Variants[candidate.Variant];
+			const bool valid = CandidateTerrainMatches(rangeStatic, candidate) && ValidateBuildRangeCandidate(
+				variant.Type, pOwner, candidate.Anchor, variant.Foundation);
 
 			if (valid == candidate.Valid)
 				continue;
 
 			candidate.Valid = valid;
 
-			for (auto const& offset : rangeStatic.Foundation)
+			for (auto const& offset : variant.Foundation)
 			{
 				const CellStruct cell {
 					static_cast<short>(candidate.Anchor.X + offset.X),
@@ -1958,7 +1876,14 @@ namespace
 			: abstract_cast<BuildingTypeClass*>(pDisplay->CurrentBuildingType);
 
 		if (!pType || !pDisplay->CurrentFoundation_Data)
+		{
+			if (PendingBuildRange.Pending)
+			{
+				PendingBuildRange = {};
+				CachedBuildRangeType = nullptr;
+			}
 			return;
+		}
 
 		HouseClass* pOwner = pBuilding ? pBuilding->Owner : nullptr;
 
@@ -1979,23 +1904,33 @@ namespace
 		const ColorStruct legalColor = pRules->BuildRange_LegalColor;
 		const unsigned int refreshFrames = static_cast<unsigned int>(
 			std::clamp(static_cast<int>(pRules->BuildRange_RefreshFrames), 1, 60));
-		const std::uint64_t foundationHash = HashBuildRangeFoundation(
-			DisplayClass::Instance.CurrentFoundation_Data);
+		const size_t direction = Phobos::Config::CurrentPlacingDirection;
+		const auto forms = RangeForms(pType, direction);
+		std::uint64_t foundationHash = 1469598103934665603ull;
+		unsigned policy = 0;
+		for (auto* form : forms)
+		{
+			foundationHash = (foundationHash ^ reinterpret_cast<std::uintptr_t>(form)) * 1099511628211ull;
+			foundationHash = (foundationHash ^ HashBuildRangeFoundation(form->GetFoundationData(true))) * 1099511628211ull;
+			policy |= ConstructionPlacement::Policy(pOwner, form);
+		}
+		// A limited form still depends on the base even if the other form
+		// has UnlimitedPlacement. Only skip base tracking when both do.
+		if (!(ConstructionPlacement::Policy(pOwner, forms[0]) & 2)
+			|| !(ConstructionPlacement::Policy(pOwner, forms[1]) & 2)) policy &= ~2u;
 
-		const auto policy = ConstructionPlacement::Policy(pOwner, pType);
 		const auto pos = TacticalClass::Instance->TacticalPos;
 		const auto view = DSurface::ViewBounds;
-		const bool windowChanged = (policy & 2) &&
+		const bool windowChanged =
 			(pos != CachedBuildRangeWindowPos || view.X != CachedBuildRangeWindowView.X
 			|| view.Y != CachedBuildRangeWindowView.Y || view.Width != CachedBuildRangeWindowView.Width
 			|| view.Height != CachedBuildRangeWindowView.Height);
 		bool rebuildStatic = windowChanged || policy != CachedBuildRangePolicy || !CachedBuildRangeType
 			|| CachedBuildRangeType != pType
 			|| CachedBuildRangeOwner != pOwner
-			|| CachedBuildRangeFoundationHash != foundationHash
-			|| CachedBuildRangeData.Cells.empty();
+			|| CachedBuildRangeFoundationHash != foundationHash;
 
-		if (!rebuildStatic && frame - CachedBuildRangeFrame >= refreshFrames)
+		if (!rebuildStatic && !PendingBuildRange.Pending && frame - CachedBuildRangeFrame >= refreshFrames)
 		{
 			rebuildStatic = HashBuildRangeBaseSignature(pOwner, policy) != CachedBuildRangeBaseSignature;
 
@@ -2011,9 +1946,9 @@ namespace
 
 		if (rebuildStatic)
 		{
-			BuildRangeData newData = BuildBuildRangeData(
-				pType, pOwner, CachedBuildRangeStatic);
-			CachedBuildRangeData = std::move(newData);
+			BeginBuildRange(pType, pOwner, direction);
+			CachedBuildRangeData = {};
+			CachedBuildRangeStatic = {};
 			CachedBuildRangeType = pType;
 			CachedBuildRangePolicy = policy;
 			CachedBuildRangeWindowPos = pos;
@@ -2024,8 +1959,27 @@ namespace
 			CachedBuildRangeFrame = frame;
 			CachedBuildRangeFill.Valid = false;
 			CachedBuildRangeOutline.Valid = false;
+		}
+
+		if (PendingBuildRange.Pending)
+		{
+			if (!ContinueBuildRange(pOwner)) return;
+			CachedBuildRangeData = std::move(PendingBuildRange.Data);
+			CachedBuildRangeStatic = std::move(PendingBuildRange.Static);
 			++CachedBuildRangeRevision;
 			++CachedBuildRangeEdgeRevision;
+			CachedBuildRangeFrame = frame;
+			static unsigned int lastTimingFrame = 0;
+			static bool timingLogged = false;
+			if (!timingLogged || frame - lastTimingFrame >= 60)
+			{
+				timingLogged = true;
+				lastTimingFrame = frame;
+				Debug::Log("[BuildRange] revision=2 phase=ready type=%s forms=%u candidates=%u elapsed-ms=%lu slices=%u max-slice-us=%u pid=%lu tick=%lu\n",
+					pType->ID, static_cast<unsigned>(CachedBuildRangeStatic.Variants.size()),
+					static_cast<unsigned>(CachedBuildRangeStatic.Candidates.size()), GetTickCount() - PendingBuildRange.Started,
+					PendingBuildRange.Slices, PendingBuildRange.MaxSliceUs, GetCurrentProcessId(), GetTickCount());
+			}
 
 			// Diagnostic: emitted when the range is (re)built, throttled so an
 			// empty result cannot flood the log. If the overlay still does not
@@ -2052,7 +2006,7 @@ namespace
 					}
 				}
 
-				Debug::Log("[BuildRange] revision=1 phase=rebuild pid=%lu tick=%lu type=%s preview=%p owner=%p idx=%d temp=%p view=%d,%d,%dx%d maprect=%d,%d,%dx%d range=%dx%d cells=%d legal=%d blocked=%d occupied=%d edges=%d fill=%d opacity=%d color=%d,%d,%d\n",
+				Debug::Log("[BuildRange] revision=2 phase=rebuild pid=%lu tick=%lu type=%s preview=%p owner=%p idx=%d temp=%p view=%d,%d,%dx%d maprect=%d,%d,%dx%d range=%dx%d cells=%d legal=%d blocked=%d occupied=%d edges=%d fill=%d opacity=%d color=%d,%d,%d\n",
 					GetCurrentProcessId(), GetTickCount(),
 					pType->ID,
 					pBuilding, CachedBuildRangeOwner, pDisplay->CurrentBuildingOwnerArrayIndex,
@@ -2080,7 +2034,7 @@ namespace BuildRange
 	void ReportConfiguration()
 	{
 		const auto* rules = RulesExt::Global();
-		Debug::Log("[BuildRange] revision=1 state=%s opacity=%d refresh=%d pid=%lu tick=%lu\n",
+		Debug::Log("[BuildRange] revision=2 state=%s opacity=%d refresh=%d pid=%lu tick=%lu\n",
 			rules->BuildRange_Fill ? "ready" : "disabled",
 			std::clamp(int(rules->BuildRange_FillOpacity), 0, 100),
 			std::clamp(int(rules->BuildRange_RefreshFrames), 1, 60), GetCurrentProcessId(), GetTickCount());
@@ -2097,6 +2051,7 @@ namespace BuildRange
 
 	void Clear()
 	{
+		PendingBuildRange = {};
 		CachedBuildRangeData = {};
 		CachedBuildRangeStatic = {};
 		CachedBuildRangeFill = {};

@@ -3,6 +3,7 @@
 #include <Misc/BuildRange.h>
 #include <Misc/SightEdges.h>
 #include <Misc/SHPScale.h>
+#include <Misc/PlaceBuildingIdentity.h>
 
 #include <LoadOptionsClass.h>
 
@@ -361,6 +362,7 @@ DEFINE_HOOK(0x685659, Scenario_ClearClasses, 0xa)
 {
 	SightEdges::Clear();
 	SHPScaling::Clear();
+	PlaceBuildingIdentity::Clear();
 	BuildRange::Clear();
 	LightConv_Reset();
 	PhobosTypeRegistry::Clear();

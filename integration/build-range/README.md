@@ -17,10 +17,35 @@
 - 移除每个候选地基临时分配的格子向量，直接遍历已有稳定地基数组。基地签名仅检查己方和允许盟友的房屋建筑列表与现有额外范围单位索引，不扫敌方建筑或地图；每个刷新间隔检查一次，保证移动范围提供者和建造阶段变化能够更新。
 - 上游 Fogged/HasFogged 缓冲只写不读，无法实现其文字描述的迷雾遮蔽。移除死缓冲，用原生 IsShrouded（487950最终调用586360）与 Foggedness 状态遮蔽输出，同时纳入格子快照比较；可见性或高度改变时使投影缓存失效，避免旧像素残留。
 - 本分支没有上游 ZoomManager，使用现有原生 Tactical/DSurface 投影和视口缓存，不引入另一套缩放模块。
-- 无限放置的范围覆盖全图，因此只生成视口及原生地形高度范围反投影得到的窗口，再加完整地基边距；使用 TacticalClass 原生投影公式、MapClass::MaxLevel、LevelHeight 和 BridgeHeight。视口移动后重建该窗口，原生格表有效坐标与 CellExists 仍检查。普通范围不做视口截断；无限模式不扫描或缓存整张地图。
+- 所有范围仅计算视口及原生地形高度范围反投影得到的窗口，并与基地范围边界相交；窗口外保留完整地基与岸边依赖边距，覆盖可能影响可见格的候选。使用 TacticalClass 原生投影公式、MapClass::MaxLevel、LevelHeight 和 BridgeHeight。滚动视口后更新，不扫描整张地图。
 
 ## 验证边界
 
 构建实际 Phobos.dll，检查产物隐私及既有钩子登记，记录相对移植前同配置 Release DLL 的文件大小和 PE 数据段变化。源码对照不等于游戏实测，不编写独立回归测试。开发者需在新对局验证陆地/水上、移动阻挡、大/自定义地基、盟友及 ExtraBaseNormal、迷雾更新、反转 Adjacent、建筑覆盖无限放置和滚动视口。
 
-初始化日志为 `[BuildRange] revision=1 state=ready/disabled`，带 PID/tick 和实际 opacity/refresh；派生范围重建与绘制失败日志限频。无同次运行的游戏记录时不宣称视觉效果已经验证。
+初始化日志为 `[BuildRange] revision=2 state=ready/disabled`，带 PID/tick 和实际 opacity/refresh；派生范围重建与绘制失败日志限频。无同次运行的游戏记录时不宣称视觉效果已经验证。
+
+## 多形态与首次计算（本分支修正）
+
+- 缓存身份使用主体、所属方、当前方向选择出的陆地/水面类型及各自地基；不再用主体的地基检查水面，也不因鼠标从陆地滑到水面而重建相同形态组合。
+- 距离查询分别调用两种形态的原生 PassesProximityCheck，取交集；完整候选以相同鼠标中心对齐各自地基，按该中心地形选择对应形态验证 CanPlaceHere。单格红色检查也使用该格地形对应形态。重复类型仅计算一次；未配置列表继承主体，沿用 GetAnotherPlacingType 的资格过滤。
+- 地基中心偏移使用 DisplayClass::FoundationBoundsSize（4A94F0）和 SetActiveFoundation（4A8BF0）的整数居中规则，不改动实际鼠标地基。候选记录类型、地基和中心格依赖，地格变化后重验同一规则。
+- 初次计算改为地格快照、距离区域、完整候选、汇总四阶段，主线程每次绘制按约2ms预算推进，在原生查询之间让出控制。一个原生查询和最后的轮廓整理不可中途打断，故该预算不承诺严格的单帧耗时上限。只在完整结果就绪后绘制，避免把未验证格误标绿色；实际建造操作不等待该任务。
+- 每种类型的单格阻挡结果在构建阶段缓存复用；候选依赖格去重。无有效放置预览时撤销未完成任务，规则重读、加载、场景清理继续清空派生缓存。
+- 完成日志限频记录 revision=2、类型、形态数、候选数、elapsed-ms、slices、max-slice-us、PID/tick；elapsed-ms 包含分帧等待时间，不是CPU自耗时。当前尚无本轮游戏性能数据，不据编译结果承诺提升比例。
+
+## DeploysInto 形态统一
+
+车辆的部署光标、实际空间检查、失败清场、部署朝向、Building 构造参数及等待部署的预览统一通过 UnitExt::GetDeployBuildingType。按主体的原生 DeployFacing 换算方向索引、车辆当前格的 LandType 选择列表，避免车辆转身时反复切换形态；不修改共享 UnitType::DeploysInto，不将本地鼠标方向引入同步逻辑。未开启 Extra 时仍选择原类型。
+
+复用现有 73946C/6 空间检查、73FEC1/6 部署光标和 6D504C/6 等待预览入口；新增三处仅替换原生重读 DeploysInto 的 MOV：
+
+| 入口/覆盖 | 原生指令 | 参数与返回 |
+| --- | --- | --- |
+| 73952F/6 | MOV ECX,[ECX+404h] | EBP=Unit；ECX=形态，返回739535；保留已压入的owner及后续位置参数 |
+| 7395C0/6 | MOV ECX,[EAX+404h] | EBP=Unit；ECX=形态，返回7395C6调用原生DeployFacing getter |
+| 7396BA/6 | MOV EDX,[ECX+404h] | EBP=Unit；EDX=形态，返回7396C0；EAX仍是原生分配的Building内存 |
+
+73946C 的非 Extended 分支只在形态改变时替代空间检查，使用所选类型尺寸计算同一个原生左上角，并保持原生 CanCreateHere 的空owner参数、车辆占用移除/恢复、原有失败与成功分支。Extended 分支仍沿用 CheckBuildingFoundation 和清场等待。原有7396AD的原始所属方传递及7396D2的部署效果转移均保留。三处新钩子的完整指令长度、寄存器、栈及续点已对照原版gamemd.exe。
+
+由开发者验证：普通/大范围船坞首次选取与滚动画面；同一主体陆地/水上形态不同Adjacent或不同Foundation；水面部署及失败重试；ExtendedBuildingPlacing开/关；转向、多人、AI、同版本存读档。
