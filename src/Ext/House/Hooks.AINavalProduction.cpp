@@ -1,6 +1,7 @@
 ﻿#include "Body.h"
 
 #include <Ext/Building/Body.h>
+#include <Misc/AIProduction.h>
 
 // AI Naval queue bugfix hooks
 
@@ -88,6 +89,14 @@ DEFINE_HOOK(0x450319, BuildingClass_AI_Factory_NavalProductionFix, 0x6)
 		break;
 	}
 
+	// Recheck at each factory's production dispatch: another parallel factory
+	// may have reserved the last slot since the house chose this candidate.
+	if (pTechnoType && (pThis->Type->Factory == AbstractType::AircraftType || pThis->Type->Factory == AbstractType::Aircraft)
+		&& !AIProduction::CanStartAircraft(pHouse, static_cast<AircraftTypeClass*>(pTechnoType), pThis->Factory))
+	{
+		if (!pHouse->GetFactoryProducing(pTechnoType)) pHouse->ProducingAircraftTypeIndex = -1;
+		pTechnoType = nullptr;
+	}
 	R->EAX(pTechnoType);
 	return SkipGameCode;
 }

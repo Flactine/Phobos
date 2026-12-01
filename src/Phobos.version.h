@@ -6,6 +6,8 @@
 
 #pragma region Version numbering
 
+// Change version numbers only when explicitly requested by the maintainer.
+
 // Indicates project maturity and completeness
 #define VERSION_MAJOR 0
 
@@ -19,7 +21,7 @@
 #define VERSION_PATCH 0
 
 // Indicates Merge-related bugfixes only.
-#define VERSION_EX_PATCH 6
+#define VERSION_EX_PATCH 5
 
 // The current pre-release being prepared, spelled out in full rather than as a number, so that
 // it can be anything semantic versioning allows - "alpha5", "beta1", "rc3", etc. Its presence is

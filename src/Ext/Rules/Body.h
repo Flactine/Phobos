@@ -507,6 +507,10 @@ public:
 
 		Valueable<int> AIAdjacentMax;
 		Nullable<int> AIAdjacentMax_Campaign;
+		Valueable<int> AIBuildingPlacementFailureLimit;
+		Valueable<bool> AIPlacementFallbackSearch;
+		Valueable<int> AIPlacementFallbackSearchRadius;
+		Valueable<bool> AIAircraftDockGate;
 
 		NullableIdx<AnimTypeClass> Parasite_GrappleAnim;
 		Nullable<bool> Parasite_AllowWaterExit;
@@ -1223,6 +1227,10 @@ public:
 
 			, AIAdjacentMax { -1 }
 			, AIAdjacentMax_Campaign {}
+			, AIBuildingPlacementFailureLimit { 8 }
+			, AIPlacementFallbackSearch { true }
+			, AIPlacementFallbackSearchRadius { 10 }
+			, AIAircraftDockGate { true }
 
 			/* 碾压等级默认值对齐原版语义 (CrusherLevel 5 > CrushableLevel 1 = 可碾;
 			 * OmniCrushResistant/建筑/墙 = 10, 只有显式超过它的碾压者才能碾)。
