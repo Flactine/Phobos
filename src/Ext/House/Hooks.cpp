@@ -7,6 +7,7 @@
 #include <Ext/Event/Body.h>
 
 #include <BeaconManagerClass.h>
+#include <Misc/AIGarrisonDefense.h>
 
 #include <unordered_map>
 #include <algorithm>
@@ -752,6 +753,7 @@ namespace SpyEffectRadarJamContext
 DEFINE_HOOK(0x4F8440, HouseCLass_Update_SpyEffectRadarJam, 0x5)
 {
 	GET(HouseClass*, pThis, ECX);
+	AIGarrisonDefense::Tick();
 
 	auto& radarJamTimer = HouseExt::Fetch(pThis)->SpyEffect_RadarJamTimer;
 
