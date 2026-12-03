@@ -3,8 +3,18 @@
 #include <GeneralStructures.h>
 class FactoryClass;
 class HouseClass;
+class TechnoClass;
 namespace ConstructionInterop
 {
+inline bool BuildingPending(const TechnoClass* object)
+{
+    using Query=unsigned(__stdcall*)(const TechnoClass*);
+    static const auto query=[]() -> Query {
+        const auto module=GetModuleHandleW(L"Kaleidoscope.dll");
+        return module?reinterpret_cast<Query>(GetProcAddress(module,"_Kaleidoscope_ConstructionBuildingPending@4")):nullptr;
+    }();
+    return query && query(object)!=0;
+}
 inline bool NodeReserved(const HouseClass* owner,int type,const CellStruct& cell)
 {
     using Query=unsigned(__stdcall*)(const HouseClass*,int,const CellStruct*);

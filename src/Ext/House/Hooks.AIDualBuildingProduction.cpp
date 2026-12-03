@@ -1,6 +1,7 @@
 ﻿#include "Body.h"
 
 #include <algorithm>
+#include <Misc/AIGarrisonDefense.h>
 
 #include <BuildingClass.h>
 #include <BuildingTypeClass.h>
@@ -142,7 +143,9 @@ namespace DualBuildingTemp
 			}
 
 			// 节点位置已有建筑 → 跳过（与原版一致）
-			return CanPickNode(pHouse,i);
+			if (!CanPickNode(pHouse,i)) return false;
+			return node.BuildingTypeIndex < 0 || node.BuildingTypeIndex >= BuildingTypeClass::Array.Count
+				|| AIGarrisonDefense::CanStartBuilding(pHouse, BuildingTypeClass::Array[node.BuildingTypeIndex]);
 		}
 	}
 	inline BaseNodeClass* PickAvailableBuildingNode(HouseClass* pHouse)
@@ -425,6 +428,9 @@ DEFINE_HOOK(0x4FEA3C, HouseClass_AI_BuildingProduction_DispatchDefense, 0xC)
 	enum { AfterDispatch = 0x4FEA48 };
 	GET(HouseClass* const, pThis, EBP);
 	GET_STACK(BaseNodeClass* const, pNode, 0x10);
+	if (pNode && pNode->BuildingTypeIndex >= 0 && pNode->BuildingTypeIndex < BuildingTypeClass::Array.Count
+		&& !AIGarrisonDefense::CanStartBuilding(pThis, BuildingTypeClass::Array[pNode->BuildingTypeIndex]))
+		return AfterDispatch;
 	// A negative defense marker was only expanded by native code after Select.
 	// Validate its resolved type before accepting a paid product as well.
 	if(AIConstructionPlanner::Enabled(pThis) && pNode && pNode->BuildingTypeIndex>=0

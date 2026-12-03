@@ -3,6 +3,7 @@
 #include <Misc/AITriggerConditions.h>
 #include <Misc/AIRetarget.h>
 #include <Misc/AITriggerScheduler.h>
+#include <Misc/AIGarrisonDefense.h>
 #include <Interop/RadiationPerformance.h>
 
 #include <cmath>
@@ -106,6 +107,7 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 	AITriggerConditions::LoadRules(pINI);
 	AIRetarget::LoadRules(pINI);
 	AITriggerScheduler::LoadRules(pINI);
+	AIGarrisonDefense::LoadRules(pINI);
 	AircraftLandingRulesLoaded();
 }
 
