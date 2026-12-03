@@ -1,3 +1,4 @@
+#include <Interop/BioReactorPower.h>
 // methods used in TechnoClass_AI hooks or anything similar
 #include <Ext/Unit/Footprint.h>
 #include <Ext/Rules/Body.h>
@@ -505,6 +506,7 @@ void TechnoExt::EatPassengers()
 				}
 
 				auto const pSource = pDelType->DontScore ? nullptr : pThis;
+				BioReactorPowerInterop::PassengerChanged(pThis, pPoorGuy->GetTechnoType());
 				pPoorGuy->KillPassengers(pSource);
 				pPoorGuy->RegisterDestruction(pSource);
 				pPoorGuy->UnInit();

@@ -1,3 +1,4 @@
+#include <Interop/BioReactorPower.h>
 #include <Ext/Unit/Footprint.h>
 #include <AircraftTrackerClass.h>
 #include <New/Entity/AttachEffectClass.h>
@@ -2141,6 +2142,7 @@ DEFINE_HOOK(0x51A304, InfantryClass_UpdatePosition_EnterBioReactor, 0x6)
 	GET(InfantryClass*, pThis, ESI);
 
 	pThis->Transporter = pReactor;
+	BioReactorPowerInterop::PassengerChanged(pReactor, pThis->GetTechnoType());
 	const int enterSound = pReactor->Type->EnterBioReactorSound;
 
 	if (enterSound >= 0)
@@ -2174,6 +2176,7 @@ DEFINE_HOOK(0x44DBCF, BuildingClass_Mission_Unload_LeaveBioReactor, 0x6)
 	GET(FootClass*, pFoot, ESI);
 
 	pFoot->Transporter = nullptr;
+	BioReactorPowerInterop::PassengerChanged(pReactor, pFoot->GetTechnoType());
 	const int leaveSound = pReactor->Type->LeaveBioReactorSound;
 
 	if (leaveSound >= 0)

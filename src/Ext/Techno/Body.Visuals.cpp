@@ -292,13 +292,20 @@ void TechnoExt::DrawFactoryProgress(BuildingClass* pThis, RectangleStruct* pBoun
 	FactoryClass* pPrimaryFactory = nullptr;
 	FactoryClass* pSecondaryFactory = nullptr;
 
+	using QueryProgress = HRESULT(__stdcall*)(BuildingClass*, int*, int*);
+	static const auto queryProgress = []() -> QueryProgress {
+		const auto module = GetModuleHandleA("Kaleidoscope.dll");
+		return module ? reinterpret_cast<QueryProgress>(GetProcAddress(module, "_Kaleidoscope_QueryProducerProgress@12")) : nullptr;
+	}();
+	int primaryProgress = -1, secondaryProgress = -1;
+	const bool companionProgress = queryProgress && queryProgress(pThis, &primaryProgress, &secondaryProgress) == S_OK;
 	using QueryIndependent = HRESULT(__stdcall*)(BuildingClass*, FactoryClass**);
 	static const auto queryIndependent = []() -> QueryIndependent {
 		const auto module = GetModuleHandleA("Kaleidoscope.dll");
 		return module ? reinterpret_cast<QueryIndependent>(GetProcAddress(module, "_Kaleidoscope_QueryProducerFactory@8")) : nullptr;
 	}();
-	const bool independent = queryIndependent && queryIndependent(pThis, &pPrimaryFactory) == S_OK;
-	if (independent) { /* Idle is authoritative too: no shared-queue fallback. */ }
+	const bool independent = !companionProgress && queryIndependent && queryIndependent(pThis, &pPrimaryFactory) == S_OK;
+	if (companionProgress || independent) { /* Idle is authoritative too: no shared-queue fallback. */ }
 	else if (pHouse->IsControlledByHuman())
 	{
 		if (!pThis->IsPrimaryFactory)
@@ -331,8 +338,8 @@ void TechnoExt::DrawFactoryProgress(BuildingClass* pThis, RectangleStruct* pBoun
 			return;
 	}
 
-	const bool havePrimary = pPrimaryFactory && pPrimaryFactory->Object;
-	const bool haveSecondary = pSecondaryFactory && pSecondaryFactory->Object;
+	const bool havePrimary = companionProgress ? primaryProgress >= 0 : pPrimaryFactory && pPrimaryFactory->Object;
+	const bool haveSecondary = companionProgress ? secondaryProgress >= 0 : pSecondaryFactory && pSecondaryFactory->Object;
 
 	if (!havePrimary && !haveSecondary)
 		return;
@@ -346,7 +353,7 @@ void TechnoExt::DrawFactoryProgress(BuildingClass* pThis, RectangleStruct* pBoun
 
 		DrawFrameStruct pDraw
 		{
-			static_cast<int>((static_cast<double>(pPrimaryFactory->GetProgress()) / 54) * maxLength),
+			static_cast<int>((static_cast<double>((companionProgress ? primaryProgress : pPrimaryFactory->GetProgress())) / 54) * maxLength),
 			pRulesExt->FactoryProgressDisplay_Pips,
 			pRulesExt->ProgressDisplay_Buildings_PipsShape.Get(),
 			0,
@@ -367,7 +374,7 @@ void TechnoExt::DrawFactoryProgress(BuildingClass* pThis, RectangleStruct* pBoun
 
 		DrawFrameStruct pDraw
 		{
-			static_cast<int>((static_cast<double>(pSecondaryFactory->GetProgress()) / 54) * maxLength),
+			static_cast<int>((static_cast<double>((companionProgress ? secondaryProgress : pSecondaryFactory->GetProgress())) / 54) * maxLength),
 			pRulesExt->FactoryProgressDisplay_Pips,
 			pRulesExt->ProgressDisplay_Buildings_PipsShape.Get(),
 			0,
