@@ -6,6 +6,23 @@
 
 namespace
 {
+	// Optional companion: the delta changes only configured infantry slots.
+	// Keep native behavior when the DLL/API is absent or returns S_FALSE.
+	bool BioReactorDelta(BuildingClass* building, std::int64_t& delta)
+	{
+		using Query = HRESULT(__stdcall*)(BuildingClass*, std::int64_t*);
+		static const auto query = []() -> Query {
+			const auto module = GetModuleHandleA("Kaleidoscope.dll");
+			return module ? reinterpret_cast<Query>(GetProcAddress(module, "_Kaleidoscope_QueryBioReactorPowerDelta@8")) : nullptr;
+		}();
+		return query && query(building, &delta) == S_OK;
+	}
+	std::int64_t WithBioReactorDelta(std::int64_t output, std::int64_t delta)
+	{
+		return std::clamp(output + delta,
+			static_cast<std::int64_t>(std::numeric_limits<int>::min()),
+			static_cast<std::int64_t>(std::numeric_limits<int>::max()));
+	}
 	template <typename T>
 	std::pair<T, T> ApplyPowerEnhancers(TechnoTypeClass* pType, T output, HouseClass* pHouse, TechnoClass* pPowerPlant, bool enhance = true)
 	{
@@ -108,6 +125,9 @@ namespace
 			output += pType->ExtraPowerBonus;
 		if ((pType->UnitAbsorb || pType->InfantryAbsorb) && pType->ExtraPowerBonus > 0 && pBuilding->Passengers.NumPassengers > 0)
 			output += static_cast<T>(pType->ExtraPowerBonus) * pBuilding->Passengers.NumPassengers;
+		std::int64_t delta = 0;
+		if (BioReactorDelta(pBuilding, delta))
+			output = static_cast<T>(WithBioReactorDelta(static_cast<std::int64_t>(output), delta));
 		return output;
 	}
 }
@@ -133,6 +153,9 @@ std::pair<std::int64_t, std::int64_t> BuildingTypeExt::GetUnitPower(TechnoTypeCl
 int BuildingTypeExt::GetPowerOutput(BuildingClass* pBuilding, int baseOutput)
 {
 	// Native GetPowerOutput checks warped-out state before reaching our hook.
+	std::int64_t delta = 0;
+	if (BioReactorDelta(pBuilding, delta))
+		baseOutput = static_cast<int>(WithBioReactorDelta(baseOutput, delta));
 	return CalculatePowerOutput<int>(pBuilding, [&](BuildingTypeClass* pType, bool host)
 	{
 		return GetEnhancedPower(pType, host ? baseOutput : pType->PowerBonus, pBuilding->Owner, pBuilding);
@@ -211,3 +234,6 @@ std::int64_t BuildingTypeExt::GetAIPowerDelta(BuildingClass* pBuilding, bool def
 	aiAdjusted |= delta != 0 || aiDrain != drain;
 	return delta;
 }
+
+// ABI 1: signed 64-bit passenger delta, applied before enhancer/damage scaling.
+DEFINE_EXPORT(unsigned, Phobos_BioReactorPowerVersion) { return 1; }
