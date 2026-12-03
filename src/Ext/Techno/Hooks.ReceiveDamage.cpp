@@ -321,6 +321,41 @@ DEFINE_HOOK(0x701DFF, TechnoClass_ReceiveDamage_FlyingStrings, 0x7)
 	return 0;
 }
 
+namespace
+{
+	bool SuppressDeathWeaponDuringBuildup(TechnoClass* pThis, TechnoExt* pExt)
+	{
+		return pThis->WhatAmI() == AbstractType::Building
+			&& !static_cast<BuildingExt*>(pExt)->GetTypeExtData()->Explodes_DuringBuildup.Get(RulesExt::Global()->Explodes_DuringBuildup)
+			&& (pThis->CurrentMission == Mission::Construction || pThis->CurrentMission == Mission::Selling);
+	}
+}
+
+// Final native eligibility fallback, after type Explodes and veteran/elite abilities.
+// Full TEST EBP,EBP / JE 702672 / MOV AL,[EBP+144h]; EBP is the current weapon.
+DEFINE_HOOK(0x7025F5, TechnoClass_ReceiveDamage_ReplacedDeathWeapon, 0xA)
+{
+	GET(TechnoClass*, pThis, ESI);
+	GET(WeaponTypeClass*, pWeapon, EBP);
+
+	// Preserve the native Suicide fallback and its passenger processing.
+	if (pWeapon)
+	{
+		R->AL(pWeapon->Suicide);
+		if (pWeapon->Suicide)
+			return 0x7025FF;
+	}
+
+	const auto pExt = TechnoExt::Fetch(pThis);
+	if (pExt->GetDeathWeaponReplacement() && !SuppressDeathWeaponDuringBuildup(pThis, pExt))
+	{
+		// Grant only the death weapon, without newly killing the transport's passengers.
+		return 0x702669;
+	}
+
+	return 0x702672;
+}
+
 DEFINE_HOOK(0x702603, TechnoClass_ReceiveDamage_Explodes, 0x6)
 {
 	enum { SkipExploding = 0x702672, SkipKillingPassengers = 0x702669 };
@@ -329,11 +364,8 @@ DEFINE_HOOK(0x702603, TechnoClass_ReceiveDamage_Explodes, 0x6)
 
 	const auto pExt = TechnoExt::Fetch(pThis);
 
-	if (pThis->WhatAmI() == AbstractType::Building)
-	{
-		if (!static_cast<BuildingExt*>(pExt)->GetTypeExtData()->Explodes_DuringBuildup.Get(RulesExt::Global()->Explodes_DuringBuildup) && (pThis->CurrentMission == Mission::Construction || pThis->CurrentMission == Mission::Selling))
-			return SkipExploding;
-	}
+	if (SuppressDeathWeaponDuringBuildup(pThis, pExt))
+		return SkipExploding;
 
 	if (!pExt->TypeExtData->Explodes_KillPassengers.Get(RulesExt::Global()->Explodes_KillPassengers))
 		return SkipKillingPassengers;
