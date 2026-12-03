@@ -22,6 +22,7 @@ public:
 		return static_cast<TeamTypeClass*>(this->GetAttachedObject());
 	}
 
+	Nullable<bool> AI_Retarget;
 	Nullable<int> SetRecruitableOnLiberate;
 	Valueable<AircraftTypeClass*> ParaDropAircraft;
 

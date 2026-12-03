@@ -1,4 +1,5 @@
 ﻿#include "Body.h"
+#include <Misc/AIRetarget.h>
 #include <Utilities/Helpers.Alex.h>
 #include <Ext/Infantry/Body.h>
 
@@ -46,6 +47,11 @@ DEFINE_HOOK(0x6E9443, TeamClass_AI, 0x8)
 		pTeam->StepCompleted = true;
 		return 0;
 	}
+
+	// Whole TeamClass::AI epilogue: no unfinished inner arguments at this entry.
+	// Holding a dangerous pursuit preserves the current script line and Focus.
+	if (AIRetarget::Update(pTeam))
+		return 0x6E94C1;
 
 	ScriptExt::ProcessAction(pTeam);
 
@@ -268,6 +274,8 @@ DEFINE_HOOK(0x6EB60B, TeamClass_AttackFocus_EngineerCaptureDelayOrder, 0x6)
 {
 	GET(TeamClass*, team, EDI);
 	GET(FootClass*, member, ESI);
+	if (!AIRetarget::AllowOrders(team, member))
+		return 0x6EB807;
 	if (InfantryExt::SuppressDuplicateAICaptureOrder(member, team->Focus, "native-attack-focus"))
 		return 0x6EB807;
 	return 0;

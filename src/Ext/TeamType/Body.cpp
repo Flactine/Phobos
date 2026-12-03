@@ -11,6 +11,7 @@ void TeamTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	const char* pSection = pThis->ID;
 	INI_EX exINI(pINI);
 
+	this->AI_Retarget.Read(exINI, pSection, "AI.Retarget");
 	this->SetRecruitableOnLiberate.Read(exINI, pSection, "SetRecruitableOnLiberate");
 	this->ParaDropAircraft.Read(exINI, pSection, "ParaDropAircraft");
 }
@@ -19,6 +20,7 @@ template <typename T>
 void TeamTypeExt::Serialize(T& Stm)
 {
 	Stm
+		.Process(this->AI_Retarget)
 		.Process(this->SetRecruitableOnLiberate)
 		.Process(this->ParaDropAircraft)
 		;

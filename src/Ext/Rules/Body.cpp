@@ -1,6 +1,8 @@
 #include "Body.h"
 #include <Misc/AIConstructionPlanner.h>
 #include <Misc/AITriggerConditions.h>
+#include <Misc/AIRetarget.h>
+#include <Misc/AITriggerScheduler.h>
 #include <Interop/RadiationPerformance.h>
 
 #include <cmath>
@@ -8,6 +10,7 @@
 #include <Misc/SightEdges.h>
 #include <Misc/SHPScale.h>
 #include <Misc/PlaceBuildingIdentity.h>
+void AircraftLandingRulesLoaded();
 #include <algorithm>
 
 #include <ScenarioClass.h>
@@ -101,6 +104,9 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 
 	Data->LoadAfterTypeData(pThis, pINI);
 	AITriggerConditions::LoadRules(pINI);
+	AIRetarget::LoadRules(pINI);
+	AITriggerScheduler::LoadRules(pINI);
+	AircraftLandingRulesLoaded();
 }
 
 void RulesExt::ExtData::InitializeConstants()

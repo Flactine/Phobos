@@ -24,6 +24,18 @@ public:
 		return static_cast<TeamClass*>(this->GetAttachedObject());
 	}
 
+	int SchedulerTrigger { -1 };
+	int SchedulerTimeout { 0 };
+	bool SchedulerCancelling { false };
+	int RetargetNextReview { 0 };
+	int RetargetLastSwitch { 0 };
+	int RetargetFocusID { -1 };
+	int RetargetScriptID { -1 };
+	int RetargetLine { -1 };
+	bool RetargetPaused { false };
+	bool RetargetDispatch { false };
+	int RetargetDispatchFrame { -1 };
+	bool RetargetDispatchBlocked { false };
 	int WaitNoTargetAttempts;
 	double NextSuccessWeightAward;
 	int IdxSelectedObjectFromAIList;

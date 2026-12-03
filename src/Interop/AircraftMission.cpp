@@ -17,7 +17,11 @@ void __cdecl Steer(AircraftClass* p,const CoordStruct* at){p->IsLocked=false;p->
 bool __cdecl Return(AircraftClass* p) {
     if(!p->TryNearestDockBuilding(&p->Type->Dock,0,0))return false;
     p->SetTarget(nullptr);p->SetArchiveTarget(nullptr);p->IsLocked=false;p->EnterIdleMode(false,true);
-    return p->DockNowHeadingTo!=nullptr;
+    // A dock candidate is not proof that EnterIdleMode accepted the return.
+    // Hand the orbit controller over only after the native docking order exists.
+    const auto mission=p->QueuedMission!=Mission::None?p->QueuedMission:p->CurrentMission;
+    return p->DockNowHeadingTo && p->Destination==p->DockNowHeadingTo
+        && (mission==Mission::Enter || mission==Mission::Return);
 }
 bool __cdecl Acquire(AircraftClass* p,const CoordStruct* at) {
     if(p->IsArmed() && !p->TargetingTimer.HasTimeLeft()){auto point=*at;p->TargetAndEstimateDamage(point,ThreatType::Area);}

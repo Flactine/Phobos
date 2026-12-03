@@ -1,4 +1,6 @@
 ﻿#include "Body.h"
+#include <Misc/AIRetarget.h>
+#include <Misc/AITriggerScheduler.h>
 
 TeamExt::ExtContainer TeamExt::ExtMap;
 
@@ -9,6 +11,18 @@ template <typename T>
 void TeamExt::Serialize(T& Stm)
 {
 	Stm
+		.Process(this->SchedulerTrigger)
+		.Process(this->SchedulerTimeout)
+		.Process(this->SchedulerCancelling)
+		.Process(this->RetargetNextReview)
+		.Process(this->RetargetLastSwitch)
+		.Process(this->RetargetFocusID)
+		.Process(this->RetargetScriptID)
+		.Process(this->RetargetLine)
+		.Process(this->RetargetPaused)
+		.Process(this->RetargetDispatch)
+		.Process(this->RetargetDispatchFrame)
+		.Process(this->RetargetDispatchBlocked)
 		.Process(this->WaitNoTargetAttempts)
 		.Process(this->NextSuccessWeightAward)
 		.Process(this->IdxSelectedObjectFromAIList)
@@ -58,6 +72,7 @@ DEFINE_HOOK(0x6E8B46, TeamClass_CTOR, 0x7)
 	GET(TeamClass*, pThis, ESI);
 
 	TeamExt::ExtMap.TryAllocate(pThis);
+	AITriggerScheduler::Created(pThis);
 
 	return 0;
 }
@@ -67,6 +82,7 @@ DEFINE_HOOK(0x6E8EC6, TeamClass_DTOR, 0x9)
 {
 	GET(TeamClass*, pThis, ESI);
 
+	AIRetarget::Forget(pThis);
 	TeamExt::ExtMap.Remove(pThis);
 
 	return 0;

@@ -309,6 +309,34 @@ namespace EvaluateObjectTemp
 	WeaponTypeClass* PickedWeapon = nullptr;
 }
 
+bool TechnoExt::EvaluateScriptCandidate(TechnoClass* pThis, TechnoClass* pTarget, int quarry, int& value)
+{
+	// Keep native Quarry categories; search radius is owned by the incremental
+	// caller, so no Range/Area scan is initiated and no new path search is run.
+	const auto flags = reinterpret_cast<unsigned(__fastcall*)(int)>(0x645BB0)(quarry);
+	unsigned kinds = flags == 0 ? 0x8042u : 0u;
+	if (flags & 0x1BA60u) kinds |= 0x40u;
+	if (flags & 8u) kinds |= 0x8000u;
+	if (flags & 0x50u) kinds |= 2u;
+	if (flags & 0x10u) kinds |= 4u;
+	if (!(kinds & (1u << static_cast<unsigned>(pTarget->WhatAmI()))))
+		return false;
+
+	const auto oldZone = MapZoneTemp::zoneScanType;
+	const auto oldWeapon = EvaluateObjectTemp::PickedWeapon;
+	MapZoneTemp::zoneScanType = TechnoExt::Fetch(pThis)->TypeExtData->TargetZoneScanType;
+	const auto origin = pThis->GetCoords();
+	// ECX=this; flags, abstract-kind mask, range, target, score*, zone, origin*.
+	// Native 0x6F7CA0 returns AL and pops 1Ch. All filters and host hooks run.
+	using Evaluate = bool(__thiscall*)(TechnoClass*, unsigned, unsigned, int,
+		TechnoClass*, int*, int, const CoordStruct*);
+	const bool result = reinterpret_cast<Evaluate>(0x6F7CA0)(pThis, flags, kinds, -1,
+		pTarget, &value, -1, &origin);
+	MapZoneTemp::zoneScanType = oldZone;
+	EvaluateObjectTemp::PickedWeapon = oldWeapon;
+	return result;
+}
+
 DEFINE_HOOK(0x6F7E24, TechnoClass_EvaluateObject_SetContext, 0x6)
 {
 	GET(WeaponTypeClass*, pWeapon, EBP);

@@ -1,4 +1,5 @@
 ﻿#include "Body.h"
+#include <Misc/AIRetarget.h>
 
 #include <Ext/Building/Body.h>
 #include <Ext/BulletType/Body.h>
@@ -220,7 +221,8 @@ void ScriptExt::Mission_Attack(TeamClass* pTeam, int calcThreatMode, bool repeat
 			{
 				if (pFoot->IsAlive && pFoot->Health > 0 && !pFoot->InLimbo && !pFoot->IsSinking)
 				{
-					if (InfantryExt::SuppressDuplicateAICaptureOrder(pFoot, pSelectedTarget, "phobos-attack"))
+					if (!AIRetarget::AllowOrders(pTeam, pFoot)
+						|| InfantryExt::SuppressDuplicateAICaptureOrder(pFoot, pSelectedTarget, "phobos-attack"))
 						continue;
 					const auto pTechnoType = pFoot->GetTechnoType();
 
@@ -344,7 +346,8 @@ void ScriptExt::Mission_Attack(TeamClass* pTeam, int calcThreatMode, bool repeat
 			{
 				if (ScriptExt::IsUnitAvailable(pFoot, true))
 				{
-					if (InfantryExt::SuppressDuplicateAICaptureOrder(pFoot, pFocus, "phobos-attack-update"))
+					if (!AIRetarget::AllowOrders(pTeam, pFoot)
+						|| InfantryExt::SuppressDuplicateAICaptureOrder(pFoot, pFocus, "phobos-attack-update"))
 						continue;
 					const auto pTechnoType = pFoot->GetTechnoType();
 					const auto whatAmI = pFoot->WhatAmI();

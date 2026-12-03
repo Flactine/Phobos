@@ -2,6 +2,8 @@
 #include <EventClass.h>
 #include <FlyLocomotionClass.h>
 #include <Interop/AircraftMission.h>
+#include <Interop/RadiationPerformance.h>
+#include <array>
 
 #include <Ext/AircraftType/Body.h>
 #include <Ext/Anim/Body.h>
@@ -499,6 +501,32 @@ DEFINE_HOOK(0x415EEE, AircraftClass_Fire_KickOutPassengers, 0x6)
 // Aircraft mission hard code are all disposable that no ammo, target died or arrived destination all will call the aircraft return airbase
 #pragma region ExtendedAircraftMissions
 
+namespace
+{
+	std::array<unsigned, 64> LandingReportedIDs {};
+	unsigned LandingReports = 0;
+	void ReportLandingHandoff(AircraftClass* aircraft, FlyLocomotionClass* loco, int distance)
+	{
+		const auto* collector = RadiationPerformance::Backend;
+		if (!collector || !*collector->Enabled || LandingReports == LandingReportedIDs.size()) return;
+		const auto id = aircraft->UniqueID;
+		for (unsigned i = 0; i < LandingReports; ++i) if (LandingReportedIDs[i] == id) return;
+		LandingReportedIDs[LandingReports++] = id;
+		Debug::Log("[AircraftLanding] revision=1 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d pid=%lu tick=%lu\n",
+			id, aircraft->Type->ID, Unsorted::CurrentFrame, int(aircraft->CurrentMission), int(aircraft->QueuedMission),
+			aircraft->MissionStatus, aircraft->GetHeight(), loco->FlightLevel, distance, loco->CurrentSpeed,
+			loco->IsLanding, loco->IsTakingOff, loco->IsElevating, aircraft->Team != nullptr,
+			GetCurrentProcessId(), GetTickCount());
+	}
+}
+
+void AircraftLandingRulesLoaded()
+{
+	LandingReports = 0;
+	Debug::Log("[AircraftLanding] revision=1 state=ready final-approach=native minimum-descent-step=20 diagnostics=performance-collector limit=64 pid=%lu tick=%lu\n",
+		GetCurrentProcessId(), GetTickCount());
+}
+
 // Waypoint: enable and smooth moving action
 static bool __fastcall AircraftTypeClass_CanUseWaypoint(AircraftTypeClass* pThis)
 {
@@ -743,6 +771,17 @@ DEFINE_HOOK(0x4CF3D0, FlyLocomotionClass_FlightUpdate_SetFlightLevel, 0x7) // Ma
 
 	GET_STACK(FlyLocomotionClass* const, pThis, STACK_OFFSET(0x48, -0x28));
 	GET(const int, distance, EBX);
+	const bool returningAirport = pAircraft->CurrentMission == Mission::Enter
+		&& pAircraft->Destination && pAircraft->Destination == pAircraft->DockNowHeadingTo
+		&& pAircraft->ContainsLink(pAircraft->DockNowHeadingTo);
+	// Native Nearing_Target starts Land inside half a cell after deceleration.
+	// Stop interpolating there: native Land/Process_Landing owns the final zero
+	// altitude, layer transition and tether/radio completion, including AI teams.
+	if (returningAirport && distance < Unsorted::LeptonsPerCell / 2)
+	{
+		ReportLandingHandoff(pAircraft, pThis, distance);
+		return 0;
+	}
 
 	// Restore skipped code
 	R->EBP(pThis);
@@ -773,6 +812,11 @@ DEFINE_HOOK(0x4CF3D0, FlyLocomotionClass_FlightUpdate_SetFlightLevel, 0x7) // Ma
 		const auto floorHeight = MapClass::Instance.GetCellFloorHeight(pThis->MovingDestination);
 		const auto destinationHeight = pThis->MovingDestination.Z - floorHeight + 1;
 		pThis->FlightLevel = static_cast<int>((flightLevel - destinationHeight) * (static_cast<double>(distance) / pType->SlowdownDistance)) + destinationHeight;
+		// Movement_AI uses a minimum 20-lepton downward step and can overshoot
+		// a small positive approach altitude to zero before Land has begun.
+		// Keep that last physical touchdown exclusively in the native path.
+		if (returningAirport)
+			pThis->FlightLevel = std::max(pThis->FlightLevel, pAircraft->Landing_Altitude() + 20);
 	}
 	else
 	{

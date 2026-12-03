@@ -144,6 +144,9 @@
     <ClCompile Include="src\Ext\House\Hooks.AIVirtualPrerequisites.cpp" />
     <ClCompile Include="src\Misc\AIConstructionPlanner.cpp" />
     <ClCompile Include="src\Misc\AITriggerConditions.cpp" />
+    <ClCompile Include="src\Misc\AIRetarget.cpp" />
+    <ClCompile Include="src\Misc\AITriggerScheduler.cpp" />
+    <ClCompile Include="src\Ext\Unit\Hooks.AutoRepair.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.AIPower.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.ForceEnemy.cpp" />
@@ -635,6 +638,8 @@
     <ClInclude Include="src\Misc\BuildRange.h" />
     <ClInclude Include="src\Misc\SightEdges.h" />
     <ClInclude Include="src\Misc\AITriggerConditions.h" />
+    <ClInclude Include="src\Misc\AIRetarget.h" />
+    <ClInclude Include="src\Misc\AITriggerScheduler.h" />
     <ClInclude Include="src\Misc\SHPScale.h" />
     <ClInclude Include="src\Misc\PlaceBuildingIdentity.h" />
     <ClInclude Include="src\Utilities\AresFunctions.h" />

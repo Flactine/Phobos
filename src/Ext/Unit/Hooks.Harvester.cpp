@@ -47,6 +47,29 @@ DEFINE_HOOK(0x73E739, UnitClass_Mission_Harvest_SkipUselessArchiveTarget, 0x5)
 	return SkipGameCode;
 }
 
+// The native return path chooses QueueingCell before asking for a radio link
+// when farther than three cells from a refinery. Reserve its empty dock first,
+// then use the existing status-3 Enter/unload flow (including custom unload cells).
+// Full LEA ECX,[ESI+9Ch]; EBP=harvester, ESI=selected refinery.
+DEFINE_HOOK(0x73ECDF, UnitClass_MissionHarvest_DirectFreeRefinery, 0x6)
+{
+	GET(UnitClass*, pThis, EBP);
+	GET(BuildingClass*, pDock, ESI);
+
+	if ((!pDock->Type->Refinery && !pDock->Type->Weeder)
+		|| (pDock->HasAnyLink() && !pDock->ContainsLink(pThis)))
+		return 0;
+
+	// RequestLink performs the native mutual reservation/ownership handshake.
+	// A refusal leaves the original waiting-cell path intact; never force a link.
+	if (pThis->SendCommand(RadioCommand::RequestLink, pDock) != RadioCommand::AnswerPositive)
+		return 0;
+
+	pThis->MissionStatus = 3;
+	R->EAX(static_cast<int>(RadioCommand::AnswerPositive));
+	return 0x73EF77; // same continuation as native successful reservation
+}
+
 #pragma endregion
 
 #pragma region JumpjetHarvesters
