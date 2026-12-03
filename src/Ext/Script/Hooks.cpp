@@ -1,5 +1,6 @@
 ﻿#include "Body.h"
 #include <Utilities/Helpers.Alex.h>
+#include <Ext/Infantry/Body.h>
 
 DEFINE_HOOK(0x6E9443, TeamClass_AI, 0x8)
 {
@@ -259,6 +260,18 @@ DEFINE_HOOK(0x723CA0, ScriptActionNode_Read, 0x5)
 #pragma warning(pop)
 
 #pragma region InfantryAttackFocusFix
+
+// Native per-member AttackFocus entry, six whole bytes: MOV AL,[ESI+90h].
+// EDI=team, ESI=member. No inner pushes are outstanding. Continue at its
+// ordinary post-order checks, preserving the member loop and completion flag.
+DEFINE_HOOK(0x6EB60B, TeamClass_AttackFocus_EngineerCaptureDelayOrder, 0x6)
+{
+	GET(TeamClass*, team, EDI);
+	GET(FootClass*, member, ESI);
+	if (InfantryExt::SuppressDuplicateAICaptureOrder(member, team->Focus, "native-attack-focus"))
+		return 0x6EB807;
+	return 0;
+}
 
 // Fixed an issue where infantry units would continuously refresh their animation frames.
 DEFINE_HOOK(0x6EB5B0, TeamClass_AttackFocus_CaptureAndInfiltrate, 0x5)

@@ -4,6 +4,7 @@
 #include <Ext/BulletType/Body.h>
 #include <Ext/Unit/Body.h>
 #include <Ext/WeaponType/Body.h>
+#include <Ext/Infantry/Body.h>
 
 // Contains ScriptExt::Mission_Attack and its helper functions.
 
@@ -219,6 +220,8 @@ void ScriptExt::Mission_Attack(TeamClass* pTeam, int calcThreatMode, bool repeat
 			{
 				if (pFoot->IsAlive && pFoot->Health > 0 && !pFoot->InLimbo && !pFoot->IsSinking)
 				{
+					if (InfantryExt::SuppressDuplicateAICaptureOrder(pFoot, pSelectedTarget, "phobos-attack"))
+						continue;
 					const auto pTechnoType = pFoot->GetTechnoType();
 
 					if (pFoot != pSelectedTarget && pFoot->Target != pSelectedTarget)
@@ -341,6 +344,8 @@ void ScriptExt::Mission_Attack(TeamClass* pTeam, int calcThreatMode, bool repeat
 			{
 				if (ScriptExt::IsUnitAvailable(pFoot, true))
 				{
+					if (InfantryExt::SuppressDuplicateAICaptureOrder(pFoot, pFocus, "phobos-attack-update"))
+						continue;
 					const auto pTechnoType = pFoot->GetTechnoType();
 					const auto whatAmI = pFoot->WhatAmI();
 

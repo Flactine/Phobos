@@ -1,0 +1,26 @@
+#pragma once
+#include <GeneralStructures.h>
+class HouseClass;
+class BuildingTypeClass;
+class BaseNodeClass;
+namespace AIConstructionPlanner {
+enum class SiteResult { Native, Pending, Found, Deferred };
+// Derived search cursors contain no game pointers and are rebuilt on load.
+struct Search {
+    int Type=-1, Stage=0, Anchor=0, Offset=0, Radius=0, Ring=0, Checked=0;
+    int Buildings=-1, Boundary=-1;
+    CellStruct Center=CellStruct::Empty;
+    CellStruct RetryCell=CellStruct::Empty;
+    int RetryFrame=0;
+    SiteResult Result=SiteResult::Native;
+};
+bool Enabled(HouseClass* house);
+bool Manages(HouseClass* house,BuildingTypeClass* type);
+bool Searching(HouseClass* house,int type);
+bool PrerequisitesReady(HouseClass* house,BuildingTypeClass* type);
+bool Deferred(HouseClass* house,int type);
+void Defer(HouseClass* house,int type,const char* reason,CellStruct retry=CellStruct::Empty);
+BaseNodeClass* Select(HouseClass* house,bool(*eligible)(HouseClass*,int));
+SiteResult FindSite(HouseClass* house,BuildingTypeClass* type,CellStruct& result);
+void ReportConfig();
+}

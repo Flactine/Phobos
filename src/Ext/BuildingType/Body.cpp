@@ -1293,6 +1293,10 @@ void BuildingTypeExt::CreateLimboBuilding(BuildingClass* pBuilding, BuildingType
 
 		// Add building to list of owned limbo buildings
 		pOwnerExt->OwnedLimboDeliveredBuildings.push_back(pBuilding);
+		// Defer planning until AI_Building is between native orders. Doing it
+		// here could invalidate the BaseNode held by the placement caller.
+		if (!pOwner->IsControlledByHuman())
+			pOwnerExt->AIVirtualPlanPending = true;
 		auto const pBldType = pBuilding->Type;
 
 		if (!pBldType->Insignificant && !pBldType->DontScore)

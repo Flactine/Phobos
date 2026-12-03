@@ -291,6 +291,22 @@ void WarheadTypeExt::DetonateOnOneUnit(HouseClass* pHouse, TechnoClass* pTarget,
 	if (!this->CanTargetHouse(pHouse, pTarget) || !this->CanAffectTarget(pTarget))
 		return;
 
+	// Capture the source house before ownership changes or lethal nested effects.
+	// This entry is also used before ReceiveDamage when per-target detonation is off.
+	if (this->DeathWeapon_Replace && this->DeathWeapon_Replace_Duration != 0)
+	{
+		auto const pExt = TechnoExt::Fetch(pTarget);
+		pExt->ReplacedDeathWeapon = this->DeathWeapon_Replace;
+		pExt->DeathWeaponInvoker = pOwner;
+		pExt->DeathWeaponInvokerHouse = pHouse;
+		pExt->DeathWeaponUseInvoker = this->DeathWeapon_Replace_Invoker;
+		pExt->DeathWeaponPermanent = this->DeathWeapon_Replace_Duration < 0;
+		if (pExt->DeathWeaponPermanent)
+			pExt->DeathWeaponTimer.Stop();
+		else
+			pExt->DeathWeaponTimer.Start(this->DeathWeapon_Replace_Duration);
+	}
+
 	// Put these at first since they can change the target's house
 	if (this->RemoveMindControl)
 		pHouse = this->ApplyRemoveMindControl(pHouse, pTarget);

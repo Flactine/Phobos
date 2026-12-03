@@ -387,7 +387,9 @@ namespace
 			return snapshot;
 
 		snapshot.Exists = true;
-		snapshot.Visible = pCell->Foggedness == -1 && !pCell->IsShrouded();
+		// Match the native placement shroud query. Foggedness is a rendered
+		// fog-edge frame, not the engine's permission to place on this cell.
+		snapshot.Visible = !pCell->IsShrouded();
 		snapshot.IsoTileTypeIndex = pCell->IsoTileTypeIndex;
 		snapshot.OverlayTypeIndex = pCell->OverlayTypeIndex;
 		snapshot.SmudgeTypeIndex = pCell->SmudgeTypeIndex;
@@ -632,6 +634,20 @@ namespace
 			};
 			ForEachRangeBuilding(owner, [&](BuildingClass* building)
 			{
+				static unsigned auditCount = 0;
+				if (auditCount < 64)
+				{
+					++auditCount;
+					const auto at = building->GetMapCoords();
+					Debug::Log("[ConstructionRange] revision=3 phase=provider-input pid=%lu tick=%lu owner=%d side=%d policy=%u target=%s provider=%s uid=%u at=%d,%d adjacent=%d base-normal=%d\n",
+						GetCurrentProcessId(), GetTickCount(), owner->ArrayIndex, owner->SideIndex, policy,
+						type->ID, building->Type->ID, building->UniqueID, at.X, at.Y,
+						building->Type->Adjacent, building->Type->BaseNormal);
+				}
+				// Match ConstructionProviderProximity: disabled providers add no
+				// work bounds either. Ordinary target-based Adjacent is unchanged.
+				if ((policy & 1) && static_cast<long long>(building->Type->Adjacent) + 1 <= 0)
+					return;
 				addBounds(building->GetMapCoords(), building->Type->GetFoundationWidth(),
 					building->Type->GetFoundationHeight(false), policy & 1 ? building->Type->Adjacent : type->Adjacent);
 			});
@@ -1898,6 +1914,16 @@ namespace
 		if (!pOwner)
 			return;
 
+		// Use the actual cursor form so a building override (including an
+		// Extra land/water variant) takes precedence over the side setting.
+		auto* placementType = abstract_cast<BuildingTypeClass*>(pDisplay->CurrentBuildingType);
+		if (ConstructionPlacement::Policy(pOwner, placementType ? placementType : pType) & 2)
+		{
+			if (CachedBuildRangeType || PendingBuildRange.Pending)
+				BuildRange::Clear();
+			return;
+		}
+
 		const unsigned int frame = Unsorted::CurrentFrame;
 		const auto pRules = RulesExt::Global();
 		const int fillOpacity = std::clamp(static_cast<int>(pRules->BuildRange_FillOpacity), 0, 100);
@@ -2024,6 +2050,31 @@ namespace
 			}
 		}
 
+		// Compare the live cursor with the finished range cache, without
+		// issuing another placement query or scanning the map.
+		if (!PendingBuildRange.Pending && CachedBuildRangeData.Width > 0)
+		{
+			static unsigned cursorReports = 0;
+			static DWORD lastCursorTick = 0;
+			static CellStruct lastCursor = CellStruct::Empty;
+			static BuildingTypeClass* lastCursorType = nullptr;
+			const auto cursor = pDisplay->CurrentFoundation_CenterCell + pDisplay->CurrentFoundation_TopLeftOffset;
+			const auto tick = GetTickCount();
+			if (cursorReports < 32 && (cursor != lastCursor || lastCursorType != pType)
+				&& (!cursorReports || tick - lastCursorTick >= 500)
+				&& cursor.X >= CachedBuildRangeData.MinX && cursor.Y >= CachedBuildRangeData.MinY
+				&& cursor.X < CachedBuildRangeData.MinX + CachedBuildRangeData.Width
+				&& cursor.Y < CachedBuildRangeData.MinY + CachedBuildRangeData.Height)
+			{
+				++cursorReports; lastCursorTick = tick; lastCursor = cursor; lastCursorType = pType;
+				const int index = BuildRangeIndex(CachedBuildRangeData, cursor.X, cursor.Y);
+				auto* cell = MapClass::Instance.TryGetCellAt(cursor);
+				Debug::Log("[BuildRange] revision=3 phase=cursor pid=%lu tick=%lu type=%s at=%d,%d native-adjacent=%d cached-range=%d legal-count=%u display=%u shrouded=%d fog-frame=%d\n",
+					GetCurrentProcessId(), tick, pType->ID, cursor.X, cursor.Y, pDisplay->CurrentFoundation_InAdjacent,
+					int(CachedBuildRangeStatic.Range[index]), CachedBuildRangeStatic.LegalCount[index],
+					unsigned(CachedBuildRangeData.Cells[index]), cell ? int(cell->IsShrouded()) : -1, cell ? int(cell->Foggedness) : -2);
+			}
+		}
 		DrawBuildRangeFill(CachedBuildRangeData);
 		DrawBuildRangeOutline(CachedBuildRangeData);
 	}
@@ -2033,8 +2084,9 @@ namespace BuildRange
 {
 	void ReportConfiguration()
 	{
+		Debug::Log("[ConstructionRange] revision=3 state=ready decision-limit=192 input-limit=64 output=debug.log pid=%lu tick=%lu\n", GetCurrentProcessId(), GetTickCount());
 		const auto* rules = RulesExt::Global();
-		Debug::Log("[BuildRange] revision=2 state=%s opacity=%d refresh=%d pid=%lu tick=%lu\n",
+		Debug::Log("[BuildRange] revision=3 state=%s visibility=native-shroud opacity=%d refresh=%d pid=%lu tick=%lu\n",
 			rules->BuildRange_Fill ? "ready" : "disabled",
 			std::clamp(int(rules->BuildRange_FillOpacity), 0, 100),
 			std::clamp(int(rules->BuildRange_RefreshFrames), 1, 60), GetCurrentProcessId(), GetTickCount());

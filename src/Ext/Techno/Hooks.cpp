@@ -1199,6 +1199,22 @@ DEFINE_HOOK(0x414665, AircraftClass_Draw_ExtraSHP, 0x6)
 
 #pragma endregion
 
+// Full MOV ECX,[EAX+D18h]. EAX is the victim type, ESI the dying techno.
+// Reuse native weapon Damage * DeathWeaponDamageModifier and additional damage.
+DEFINE_HOOK(0x70D6A0, TechnoClass_FireDeathWeapon_Replace, 0x6)
+{
+	GET(TechnoClass*, pThis, ESI);
+	if (auto const pExt = TechnoExt::TryFetch(pThis))
+	{
+		if (auto const pWeapon = pExt->GetDeathWeaponReplacement())
+		{
+			R->EDI(pWeapon);
+			return 0x70D6EB;
+		}
+	}
+	return 0;
+}
+
 DEFINE_HOOK(0x70D703, TechnoClass_FireDeathWeapon_UseGlobalDeathWeaponDamage, 0xA)
 {
 	enum { ReplaceDamage = 0x70D724 };

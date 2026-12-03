@@ -1,4 +1,5 @@
 ﻿#include "Body.h"
+#include <Interop/RadiationPerformance.h>
 #include "Trajectories\PhobosVirtualTrajectory.h"
 
 #include <Ext/Anim/Body.h>
@@ -463,6 +464,7 @@ void BulletExt::InterceptBullet(TechnoClass* pSource, BulletClass* pInterceptor)
 
 void BulletExt::ApplyRadiationToCell(CellStruct cell, int spread, int radLevel)
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::BulletApply);
 	const auto pCell = MapClass::Instance.TryGetCellAt(cell);
 
 	if (!pCell)

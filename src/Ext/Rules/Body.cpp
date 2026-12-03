@@ -1,4 +1,7 @@
 #include "Body.h"
+#include <Misc/AIConstructionPlanner.h>
+#include <Misc/AITriggerConditions.h>
+#include <Interop/RadiationPerformance.h>
 
 #include <cmath>
 #include <Misc/BuildRange.h>
@@ -38,6 +41,7 @@ void RulesExt::Remove(RulesClass* pThis)
 
 void RulesExt::LoadFromINIFile(RulesClass* pThis, CCINIClass* pINI)
 {
+	RadiationPerformance::Configure();
 	Data->LoadFromINI(pINI);
 
 	for (const auto pTib : TiberiumClass::Array)
@@ -96,6 +100,7 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 		Data->InitializeAfterTypeData(pThis);
 
 	Data->LoadAfterTypeData(pThis, pINI);
+	AITriggerConditions::LoadRules(pINI);
 }
 
 void RulesExt::ExtData::InitializeConstants()
@@ -599,8 +604,15 @@ void RulesExt::ExtData::LoadBeforeTypeData(RulesClass* pThis, CCINIClass* pINI)
 	this->AIPlacementFallbackSearch.Read(exINI, GameStrings::AI, "AI.PlacementFallbackSearch");
 	this->AIPlacementFallbackSearchRadius.Read(exINI, GameStrings::AI, "AI.PlacementFallbackSearchRadius");
 	this->AIPlacementFallbackSearchRadius = Math::clamp(this->AIPlacementFallbackSearchRadius.Get(), 1, 32);
+	this->AIBuildingPlanner.Read(exINI, GameStrings::AI, "AI.BuildingPlanner");
+	this->AIBuildingPlannerCompact.Read(exINI, GameStrings::AI, "AI.BuildingPlanner.Compact");
+	this->AIBuildingPlannerSearchBudget.Read(exINI, GameStrings::AI, "AI.BuildingPlanner.SearchBudget");
+	this->AIBuildingPlannerRetryDelay.Read(exINI, GameStrings::AI, "AI.BuildingPlanner.RetryDelay");
+	this->AIBuildingPlannerSearchBudget = Math::clamp(this->AIBuildingPlannerSearchBudget.Get(), 16, 512);
+	this->AIBuildingPlannerRetryDelay = Math::clamp(this->AIBuildingPlannerRetryDelay.Get(), 30, 3600);
+	AIConstructionPlanner::ReportConfig();
 	this->AIAircraftDockGate.Read(exINI, GameStrings::AI, "AI.AircraftDockGate");
-	Debug::Log("[AIProduction] revision=2 state=ready dock-gate=%d failure-limit=%d fallback=%d radius=%d pid=%lu tick=%lu\n",
+	Debug::Log("[AIProduction] revision=4 state=ready virtual-plan=ready hidden-forms=main placement-trace-limit=256 dock-gate=%d failure-limit=%d fallback=%d radius=%d pid=%lu tick=%lu\n",
 		int(this->AIAircraftDockGate.Get()), this->AIBuildingPlacementFailureLimit.Get(),
 		int(this->AIPlacementFallbackSearch.Get()), this->AIPlacementFallbackSearchRadius.Get(), GetCurrentProcessId(), GetTickCount());
 
@@ -1395,6 +1407,10 @@ void RulesExt::ExtData::Serialize(T& Stm)
 		.Process(this->AIBuildingPlacementFailureLimit)
 		.Process(this->AIPlacementFallbackSearch)
 		.Process(this->AIPlacementFallbackSearchRadius)
+		.Process(this->AIBuildingPlanner)
+		.Process(this->AIBuildingPlannerCompact)
+		.Process(this->AIBuildingPlannerSearchBudget)
+		.Process(this->AIBuildingPlannerRetryDelay)
 		.Process(this->AIAircraftDockGate)
 		.Process(this->Parasite_GrappleAnim)
 		.Process(this->Parasite_AllowWaterExit)

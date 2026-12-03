@@ -26,6 +26,9 @@ public:
 
 	Valueable<int> Reveal;
 	Valueable<int> CreateGap;
+	Valueable<WeaponTypeClass*> DeathWeapon_Replace { nullptr };
+	Valueable<int> DeathWeapon_Replace_Duration { -1 };
+	bool DeathWeapon_Replace_Invoker { false };
 	Valueable<double> VoxelScale_Factor { 1.0 };
 	Valueable<double> VoxelScale_Min { 0.25 };
 	Valueable<int> VoxelScale_Duration { 0 };

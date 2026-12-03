@@ -3,6 +3,11 @@
 #include <Utilities/AresHelper.h>
 #include <Ext/Techno/Body.h>
 #include <Ext/Scenario/Body.h>
+#include <Interop/AIRecruitIdentityABI.h>
+
+namespace AIRecruitHost {
+unsigned long After(unsigned stage,REGISTERS* registers,unsigned long next);
+}
 
 enum class AttachCargoMode
 {
@@ -120,7 +125,7 @@ DEFINE_HOOK(0x6EA6BE, TeamClass_CanAddMember_Consideration, 0x6)
 	}
 	while (pTaskForce->CountEntries > *idx);
 
-	return SkipGameCode;
+	return AIRecruitHost::After(0,R,SkipGameCode);
 }
 
 DEFINE_HOOK(0x6EA8E7, TeamClass_LiberateMember_Consideration, 0x5)
@@ -146,7 +151,7 @@ DEFINE_HOOK(0x6EA8E7, TeamClass_LiberateMember_Consideration, 0x5)
 	while (pTaskForce->CountEntries > idx);
 
 	R->Stack(STACK_OFFSET(0x14, 0x8), idx);
-	return SkipGameCode;
+	return AIRecruitHost::After(1,R,SkipGameCode);
 }
 
 DEFINE_HOOK(0x6EAD73, TeamClass_RecruitMember_Consideration, 0x7)
@@ -160,7 +165,8 @@ DEFINE_HOOK(0x6EAD73, TeamClass_RecruitMember_Consideration, 0x7)
 	const auto pTaskForce = pTeam->Type->TaskForce;
 	const auto pSearchType = pTaskForce->Entries[idx].Type;
 
-	return pSearchType == pMemberType || TechnoTypeExt::Fetch(pMemberType)->TeamMember_ConsideredAs.Contains(pSearchType) ? ContinueCheck : SkipThisMember;
+	const auto next=pSearchType == pMemberType || TechnoTypeExt::Fetch(pMemberType)->TeamMember_ConsideredAs.Contains(pSearchType) ? ContinueCheck : SkipThisMember;
+	return AIRecruitHost::After(2,R,next);
 }
 
 DEFINE_HOOK(0x6EF57F, TeamClass_GetTaskForceMissingMemberTypes_Consideration, 0x5)
@@ -170,7 +176,7 @@ DEFINE_HOOK(0x6EF57F, TeamClass_GetTaskForceMissingMemberTypes_Consideration, 0x
 	GET(int, idx, EAX);
 
 	if (idx != -1)
-		return ContinueIn;
+		return AIRecruitHost::After(3,R,ContinueIn);
 
 	GET(DynamicVectorClass<TechnoTypeClass*>*, vector, ESI);
 	GET(FootClass*, pMember, EDI);
@@ -183,11 +189,11 @@ DEFINE_HOOK(0x6EF57F, TeamClass_GetTaskForceMissingMemberTypes_Consideration, 0x
 		if (idx != -1)
 		{
 			R->EAX(idx);
-			return ContinueIn;
+			return AIRecruitHost::After(3,R,ContinueIn);
 		}
 	}
 
-	return SkipThisMember;
+	return AIRecruitHost::After(3,R,SkipThisMember);
 }
 
 DEFINE_HOOK(0x6EA870, TeamClass_LiberateMember_Start, 0x6)
@@ -204,4 +210,57 @@ DEFINE_HOOK(0x6EA870, TeamClass_LiberateMember_Start, 0x6)
 		pMember->RecruitableB = false;
 
 	return 0;
+}
+
+namespace AIRecruitHost {
+AIRecruitIdentityABI::Handler IdentityHandler=nullptr;
+unsigned long After(unsigned stage,REGISTERS* r,unsigned long next) {
+    const auto handler=IdentityHandler;
+    if(!handler || stage>=4)return next;
+    constexpr unsigned long success[]={0x6EA6F2,0x6EA91B,0x6EAD8F,0x6EF584};
+    constexpr unsigned long failure[]={0x6EA6F2,0x6EA91B,0x6EADB3,0x6EF5A5};
+    if(next!=success[stage] && next!=failure[stage])return next;
+    AIRecruitIdentityABI::Event event{};
+    event.Size=sizeof(event);event.Stage=stage;
+    event.Team=stage==0 || stage==3?r->EBP<TeamClass*>():stage==1?r->EDI<TeamClass*>():r->ECX<TeamClass*>();
+    event.Member=stage==0 || stage==2?r->ESI<FootClass*>():stage==1?r->EBP<FootClass*>():r->EDI<FootClass*>();
+    if(!event.Team || !event.Team->Type || !event.Team->Type->TaskForce || !event.Member)return next;
+    const auto task=event.Team->Type->TaskForce;
+    if(task->CountEntries<=0 || task->CountEntries>6)return next;
+    event.RequestedSlot=-1;
+    if(stage==0) {
+        event.HostSlot=*r->EBX<int*>();event.ForceAdd=r->Stack<BYTE>(0x24)!=0;
+    } else if(stage==1)event.HostSlot=r->Stack<int>(0x1C);
+    else if(stage==2) {
+        if(next==success[stage])return next;
+        event.HostSlot=-1;event.RequestedSlot=r->Stack<int>(0x40);
+    } else {
+        event.HostSlot=r->EAX<int>();
+        if(event.HostSlot!=-1)return next;
+        event.MissingTypes=r->ESI<DynamicVectorClass<TechnoTypeClass*>*>();
+        if(!event.MissingTypes)return next;
+    }
+    const int slot=handler(&event);
+    if(slot<0)return next;
+    if(stage==3) {
+        const auto pending=static_cast<const DynamicVectorClass<TechnoTypeClass*>*>(event.MissingTypes);
+        if(slot>=pending->Count)return next;
+        r->EAX(slot);
+    } else {
+        if(slot>=task->CountEntries || (stage==2 && slot!=event.RequestedSlot))return next;
+        if(stage<2) {
+            if(stage==0 && event.ForceAdd)return next;
+            if(stage==1?event.Team->CountObjects[slot]<=0:event.Team->CountObjects[slot]>=task->Entries[slot].Amount)return next;
+        }
+        if(stage==0)*r->EBX<int*>()=slot;
+        else if(stage==1)r->Stack<int>(0x1C,slot);
+        else r->EBP(slot);
+    }
+    return success[stage];
+}
+}
+DEFINE_EXPORT(int,Phobos_SetAIRecruitIdentityHandler,std::uint32_t version,std::uint32_t eventSize,AIRecruitIdentityABI::Handler handler) {
+    if(version!=AIRecruitIdentityABI::Version || eventSize!=sizeof(AIRecruitIdentityABI::Event)
+        || !handler || (AIRecruitHost::IdentityHandler && AIRecruitHost::IdentityHandler!=handler))return 0;
+    AIRecruitHost::IdentityHandler=handler;return 1;
 }

@@ -21,16 +21,29 @@ int CaptureDelayFor(InfantryTypeExt* engineer, BuildingClass* target)
 		: engineer->Engineer_CaptureDelay.Get();
 }
 
-void ReportCaptureState(InfantryClass* unit, BuildingClass* target, const char* phase, int remaining)
+bool CaptureOrderMatches(InfantryClass* unit, BuildingClass* target)
+{
+	if (unit->CurrentMission != Mission::Capture || (unit->Target && unit->Target != target)
+		|| (unit->Destination && unit->Destination != target) || (!unit->Target && !unit->Destination))
+		return false;
+	if (unit->QueuedMission == Mission::None || unit->QueuedMission == Mission::Capture)
+		return true;
+	// Team AttackFocus can leave Attack pending while the infantry is already
+	// capturing its same target. This is not a new move/stop/retarget command.
+	return unit->QueuedMission == Mission::Attack && !unit->Owner->IsControlledByHuman()
+		&& unit->Target == target && unit->Destination == target;
+}
+
+void ReportCaptureState(InfantryClass* unit, BuildingClass* target, const char* phase, int remaining, const char* source = "runtime")
 {
 	static unsigned reports = 0;
 	if (reports >= 128)
 		return;
 	++reports;
-	Debug::Log("EngineerCapture: revision=4 phase=%s unit=%u target=%u frame=%d remaining=%d human=%d mission=%d queued=%d destination-match=%d target-match=%d sequence=%d.\n",
-		phase, unit->UniqueID, target->UniqueID, Unsorted::CurrentFrame, remaining,
+	Debug::Log("EngineerCapture: revision=6 phase=%s source=%s unit=%u target=%u frame=%d remaining=%d human=%d mission=%d queued=%d destination-match=%d target-match=%d sequence=%d pid=%lu tick=%lu.\n",
+		phase, source, unit->UniqueID, target->UniqueID, Unsorted::CurrentFrame, remaining,
 		unit->Owner->IsControlledByHuman(), int(unit->CurrentMission), int(unit->QueuedMission),
-		unit->Destination == target, unit->Target == target, int(unit->SequenceAnim));
+		unit->Destination == target, unit->Target == target, int(unit->SequenceAnim), GetCurrentProcessId(), GetTickCount());
 }
 }
 
@@ -40,6 +53,7 @@ void InfantryExt::ResetCaptureDelay()
 	this->EngineerCaptureOwner = nullptr;
 	this->EngineerCaptureTargetOwner = nullptr;
 	this->EngineerCaptureTotal = 0;
+	this->EngineerCaptureRepeatReported = false;
 	this->EngineerCaptureTimer.Stop();
 }
 
@@ -57,9 +71,7 @@ void InfantryExt::UpdateCaptureDelay()
 		return;
 	auto const unit = this->OwnerObject();
 	// New orders win immediately; never replace a newly issued destination.
-	if (unit->CurrentMission != Mission::Capture || (unit->QueuedMission != Mission::None && unit->QueuedMission != Mission::Capture)
-		|| (unit->Target && unit->Target != target) || (unit->Destination && unit->Destination != target)
-		|| (!unit->Target && !unit->Destination))
+	if (!CaptureOrderMatches(unit, target))
 	{
 		ReportCaptureState(unit, target, "cancel-order", this->EngineerCaptureTimer.GetTimeLeft());
 		this->ResetCaptureDelay();
@@ -112,6 +124,10 @@ bool InfantryExt::HoldForCaptureDelay()
 	if (!target || target->InLimbo || !target->IsAlive || target->Health <= 0 || unit->Owner->IsAlliedWith(target->Owner)
 		|| target->Type->BridgeRepairHut)
 		return false;
+	// Use the same order test for starting and maintaining a wait. A canceled
+	// move/stop/retarget must not restart a fresh countdown in this same call.
+	if (!CaptureOrderMatches(unit, target))
+		return false;
 	const int delay = CaptureDelayFor(this->GetTypeExtData(), target);
 	if (delay <= 0)
 		return false;
@@ -130,6 +146,7 @@ bool InfantryExt::HoldForCaptureDelay()
 	this->EngineerCaptureOwner = unit->Owner;
 	this->EngineerCaptureTargetOwner = target->Owner;
 	this->EngineerCaptureTotal = delay;
+	this->EngineerCaptureRepeatReported = false;
 	this->EngineerCaptureTimer.Start(delay);
 	static unsigned reports = 0;
 	if (reports < 64)
@@ -140,6 +157,28 @@ bool InfantryExt::HoldForCaptureDelay()
 			building && building->Engineer_CaptureDelay.isset() ? "building" : "engineer");
 	}
 	ReportCaptureState(unit, target, "start", delay);
+	return true;
+}
+
+bool InfantryExt::SuppressDuplicateAICaptureOrder(FootClass* unit, AbstractClass* target, const char* source)
+{
+	if (!unit || !target || unit->CurrentMission != Mission::Capture || unit->Target != target
+		|| unit->Destination != target || unit->Owner->IsControlledByHuman())
+		return false;
+	auto const infantry = specific_cast<InfantryClass*>(unit);
+	if (!infantry || !infantry->Type->Engineer || !infantry->IsAlive || infantry->Health <= 0 || infantry->InLimbo)
+		return false;
+	auto const ext = InfantryExt::Fetch(infantry);
+	auto const building = ext->EngineerCaptureTarget;
+	if (!building || building != target || ext->EngineerCaptureTotal <= 0 || !CaptureOrderMatches(infantry, building)
+		|| infantry->Owner != ext->EngineerCaptureOwner || building->Owner != ext->EngineerCaptureTargetOwner
+		|| !building->IsAlive || building->Health <= 0 || building->InLimbo || infantry->Owner->IsAlliedWith(building->Owner))
+		return false;
+	if (!ext->EngineerCaptureRepeatReported)
+	{
+		ext->EngineerCaptureRepeatReported = true;
+		ReportCaptureState(infantry, building, "ai-repeat-suppressed", ext->EngineerCaptureTimer.GetTimeLeft(), source);
+	}
 	return true;
 }
 

@@ -11,6 +11,7 @@ class FactoryClass;
 
 #include <array>
 #include <vector>
+#include <Misc/AIConstructionPlanner.h>
 
 class HouseExt final : public AbstractExt, public Detach::Listener<BuildingClass>, public Detach::Listener<FactoryClass>
 {
@@ -135,6 +136,17 @@ public:
 	std::vector<BuildingClass*> Academies;
 
 	std::int64_t AIPowerDelta;
+	bool AIVirtualPlanPending = false;
+	bool AIVirtualPlanGenerated = false;
+	std::vector<int> AIVirtualPlanKnownTypes;
+	std::vector<std::pair<int,int>> AIConstructionDeferred;
+	int AIConstructionBuildingCount=-1;
+	int AIConstructionBoundaryCount=-1;
+	CellStruct AIConstructionCenter=CellStruct::Empty;
+	std::vector<AIConstructionPlanner::Search> AIConstructionSearches;
+	int AIConstructionBudgetFrame=-1;
+	int AIConstructionBudget=0;
+	int AIConstructionReviewFrame=0;
 
 	HouseExt(HouseClass* OwnerObject) : AbstractExt(OwnerObject)
 		, PowerPlantEnhancers {}

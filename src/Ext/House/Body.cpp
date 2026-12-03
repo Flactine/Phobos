@@ -921,6 +921,13 @@ void HouseExt::Serialize(T& Stm)
 	Stm
 		.Process(this->PowerPlantEnhancers)
 		.Process(this->OwnedLimboDeliveredBuildings)
+		.Process(this->AIVirtualPlanPending)
+		.Process(this->AIVirtualPlanGenerated)
+		.Process(this->AIVirtualPlanKnownTypes)
+		.Process(this->AIConstructionDeferred)
+		.Process(this->AIConstructionBuildingCount)
+		.Process(this->AIConstructionBoundaryCount)
+		.Process(this->AIConstructionCenter)
 		.Process(this->OwnedCountedHarvesters)
 		.Process(this->OwnedDeployingUnits)
 		.Process(this->Common)
@@ -974,6 +981,9 @@ void HouseExt::LoadFromStream(PhobosStreamReader& Stm)
 	AbstractExt::LoadFromStream(Stm);
 	this->Serialize(Stm);
 	PlaceBuildingIdentity::Bind(this->OwnerObject());
+	this->AIConstructionSearches.clear();
+	this->AIConstructionBudgetFrame=-1;
+	this->AIConstructionReviewFrame=0;
 }
 
 void HouseExt::SaveToStream(PhobosStreamWriter& Stm)

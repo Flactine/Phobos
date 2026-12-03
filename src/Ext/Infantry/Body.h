@@ -22,6 +22,8 @@ public:
 	HouseClass* EngineerCaptureTargetOwner = nullptr;
 	CDTimerClass EngineerCaptureTimer {};
 	int EngineerCaptureTotal = 0;
+	bool EngineerCaptureRepeatReported = false; // Derived diagnostic state only.
+	static bool SuppressDuplicateAICaptureOrder(FootClass* unit, AbstractClass* target, const char* source);
 	void ResetCaptureDelay();
 	void UpdateCaptureDelay();
 	bool HoldForCaptureDelay();

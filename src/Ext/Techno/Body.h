@@ -47,6 +47,15 @@ public:
 	bool ReceiveDamage;
 	bool LastKillWasTeamTarget;
 	CDTimerClass PassengerDeletionTimer;
+	WeaponTypeClass* ReplacedDeathWeapon { nullptr };
+	TechnoClass* DeathWeaponInvoker { nullptr };
+	HouseClass* DeathWeaponInvokerHouse { nullptr };
+	bool DeathWeaponUseInvoker { false };
+	bool DeathWeaponPermanent { true };
+	CDTimerClass DeathWeaponTimer {};
+
+	WeaponTypeClass* GetDeathWeaponReplacement() const;
+	void ApplyDeathWeaponOwner(BulletClass* pBullet) const;
 	double VoxelScale { 1.0 };
 	CDTimerClass VoxelScaleTimer {};
 	double VoxelScaleFrom { 1.0 };

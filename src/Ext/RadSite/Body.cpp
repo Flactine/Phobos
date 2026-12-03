@@ -5,6 +5,7 @@
 #include <Ext/WarheadType/Body.h>
 #include <Ext/WeaponType/Body.h>
 #include <Ext/Cell/Body.h>
+#include <Interop/RadiationPerformance.h>
 
 RadSiteExt::ExtContainer RadSiteExt::ExtMap;
 
@@ -15,20 +16,28 @@ void RadSiteExt::Initialize()
 
 bool RadSiteExt::ApplyRadiationDamage(TechnoClass* pTarget, int& damage)
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::Damage);
 	const auto pType = this->Type;
 	const auto pWarhead = pType->GetWarhead();
 
 	if (!pType->GetWarheadDetonate())
 	{
+		RadiationPerformance::AddWork(RadiationPerformance::Work::DamageDirect);
 		if (pTarget->ReceiveDamage(&damage, 0, pWarhead, this->RadInvoker, false, true, this->RadHouse) == DamageState::NowDead)
 			return false;
 	}
 	else
 	{
 		if (pType->GetWarheadDetonateFull())
+		{
+			RadiationPerformance::AddWork(RadiationPerformance::Work::DamageFull);
 			WarheadTypeExt::DetonateAt(pWarhead, pTarget, this->RadInvoker, damage, this->RadHouse);
+		}
 		else
+		{
+			RadiationPerformance::AddWork(RadiationPerformance::Work::DamageArea);
 			WarheadTypeExt::Fetch(pWarhead)->DamageAreaWithTarget(pTarget->GetCoords(), damage, this->RadInvoker, pWarhead, true, this->RadHouse, pTarget);
+		}
 
 		if (!pTarget->IsAlive)
 			return false;
@@ -40,6 +49,7 @@ bool RadSiteExt::ApplyRadiationDamage(TechnoClass* pTarget, int& damage)
 
 void RadSiteExt::CreateInstance(CellStruct location, int spread, int radLevel, WeaponTypeExt* pWeaponExt, HouseClass* const pOwner, TechnoClass* const pInvoker)
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::SiteCreate);
 	// use real ctor
 	const auto pRadSite = GameCreate<RadSiteClass>();
 	const auto pRadExt = RadSiteExt::Fetch(pRadSite);
@@ -66,6 +76,7 @@ void RadSiteExt::CreateInstance(CellStruct location, int spread, int radLevel, W
 //RadSiteClass Activate , Rewritten
 void RadSiteExt::CreateLight()
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::LightSetup);
 	const auto pThis = this->OwnerObject();
 	const auto pType = this->Type;
 	const int levelDelay = pType->GetLevelDelay();
@@ -108,18 +119,25 @@ void RadSiteExt::CreateLight()
 		pLight->Activate(false);
 	}
 
-	pThis->Radiate();
+	{
+		RadiationPerformance::Scope spread(RadiationPerformance::Phase::Spread);
+		pThis->Radiate();
+	}
 }
 
 // Rewrite because of crashing craziness
 void RadSiteExt::Add(int amount)
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::SiteAdd);
 	const auto pThis = this->OwnerObject();
 	const auto pRadExt = RadSiteExt::Fetch(pThis);
 	const int value = pThis->RadDuration > 0
 		? static_cast<int>(static_cast<long long>(pThis->RadLevel) * pThis->RadTimeLeft / pThis->RadDuration)
 		: 0;
-	pThis->Deactivate();
+	{
+		RadiationPerformance::Scope deactivate(RadiationPerformance::Phase::Deactivate);
+		pThis->Deactivate();
+	}
 	pThis->RadLevel = value + amount;
 	pThis->RadDuration = pThis->RadLevel * pRadExt->Type->GetDurationMultiple();
 	pThis->RadTimeLeft = pThis->RadDuration;
@@ -214,6 +232,7 @@ DEFINE_HOOK(0x65B28D, RadSiteClass_CTOR, 0x6)
 
 DEFINE_HOOK(0x65B2F4, RadSiteClass_DTOR, 0x5)
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::SiteCleanup);
 	GET(RadSiteClass*, pThis, ECX);
 
 	const auto pBaseCell = MapClass::Instance.TryGetCellAt(pThis->BaseCell);

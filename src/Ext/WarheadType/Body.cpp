@@ -181,6 +181,25 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	// Miscs
 	this->Reveal.Read(exINI, pSection, "Reveal");
 	this->CreateGap.Read(exINI, pSection, "CreateGap");
+	this->DeathWeapon_Replace.Read<true>(exINI, pSection, "DeathWeapon.Replace");
+	this->DeathWeapon_Replace_Duration.Read(exINI, pSection, "DeathWeapon.Replace.Duration");
+	if (exINI.ReadString(pSection, "DeathWeapon.Replace.Owner"))
+	{
+		if (!_strcmpi(exINI.value(), "Invoker"))
+			this->DeathWeapon_Replace_Invoker = true;
+		else if (!_strcmpi(exINI.value(), "Target") || !_strcmpi(exINI.value(), "Victim"))
+			this->DeathWeapon_Replace_Invoker = false;
+		else
+		{
+			Debug::INIParseFailed(pSection, "DeathWeapon.Replace.Owner", exINI.value(), "Expected Target or Invoker.");
+			this->DeathWeapon_Replace = nullptr;
+		}
+	}
+	if (this->DeathWeapon_Replace_Duration < -1)
+	{
+		Debug::Log("[DeathWeaponReplace] Invalid duration; replacement disabled.\n");
+		this->DeathWeapon_Replace = nullptr;
+	}
 	this->VoxelScale_Factor.Read(exINI, pSection, "VoxelScale.Factor");
 	this->VoxelScale_Min.Read(exINI, pSection, "VoxelScale.Min");
 	this->VoxelScale_Duration.Read(exINI, pSection, "VoxelScale.Duration");
@@ -608,6 +627,7 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->PossibleCellSpreadDetonate = (
 		(this->VoxelScale_Factor < 1.0 && this->VoxelScale_Duration > 0)
 		|| (this->SHPScale_Factor < 1.0 && this->SHPScale_Duration > 0)
+		|| (this->DeathWeapon_Replace && this->DeathWeapon_Replace_Duration != 0)
 		|| this->RemoveDisguise
 		|| this->RemoveMindControl
 		|| this->Shield_Break
@@ -684,6 +704,9 @@ void WarheadTypeExt::Serialize(T& Stm)
 	Stm
 		.Process(this->Reveal)
 		.Process(this->CreateGap)
+		.Process(this->DeathWeapon_Replace)
+		.Process(this->DeathWeapon_Replace_Duration)
+		.Process(this->DeathWeapon_Replace_Invoker)
 		.Process(this->VoxelScale_Factor)
 		.Process(this->VoxelScale_Min)
 		.Process(this->VoxelScale_Duration)

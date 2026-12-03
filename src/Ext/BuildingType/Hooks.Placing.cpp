@@ -1,5 +1,6 @@
 ﻿#include "Body.h"
 #include <Misc/ConstructionPlacement.h>
+#include <Misc/AIProduction.h>
 #include <Utilities/Macro.h>
 
 #include <Ext/Unit/Body.h>
@@ -117,6 +118,8 @@ DEFINE_HOOK(0x4452F0, BuildingClass_KickOutUnit_CompleteUpgradeNode, 0x6)
 {
 	GET(BuildingClass* const, pFactory, ESI);
 	GET(BaseNodeClass* const, pNode, EBX);
+	GET(BuildingClass* const, pProduct, EDI);
+	AIProduction::TracePlacement(pFactory, pProduct, pNode, pProduct->GetMapCoords(), "placed");
 
 	if (pNode && !pFactory->Owner->IsControlledByHuman())
 	{
@@ -225,11 +228,13 @@ ConstructionPlacement::PreviewScope::PreviewScope()
       Build(ProximityTemp::Build),Exist(ProximityTemp::Exist),Mouse(ProximityTemp::Mouse),
       Cell(ProximityTemp::CurrentCell),Type(ProximityTemp::BuildType)
 {
+    ++ConstructionPlacement::PreviewDepth;
     Cells.swap(BuildingTypeExt::BaseNormalCells);
     ProximityTemp::DistanceOverride=0;
 }
 ConstructionPlacement::PreviewScope::~PreviewScope()
 {
+    --ConstructionPlacement::PreviewDepth;
     Cells.swap(BuildingTypeExt::BaseNormalCells);
     ProximityTemp::DistanceOverride=Distance;ProximityTemp::SkipDisallowed=Skip;
     ProximityTemp::Build=Build;ProximityTemp::Exist=Exist;ProximityTemp::Mouse=Mouse;
@@ -239,6 +244,24 @@ ConstructionPlacement::PreviewScope::~PreviewScope()
 DEFINE_EXPORT(unsigned, Phobos_ConstructionPlacementVersion) {return 2;}
 
 namespace {
+// Native mouse checks only: range-fill probes must not consume the diagnostic
+// budget. Record changes at most four times a second, capped per process.
+void ReportProviderDecision(BuildingTypeClass* type,HouseClass* owner,CellStruct origin,
+    unsigned policy,bool allowed,TechnoClass* provider,const char* reason) {
+    if(ConstructionPlacement::PreviewDepth)return;
+    static unsigned count=0;static DWORD lastTick=0;
+    const auto tick=GetTickCount();
+    if(count>=192 || (count && tick-lastTick<250))return;
+    ++count;lastTick=tick;
+    const auto* building=provider?abstract_cast<BuildingClass*>(provider):nullptr;
+    const auto* providerType=provider?provider->GetTechnoType():nullptr;
+    const auto at=provider?provider->GetMapCoords():CellStruct::Empty;
+    Debug::Log("[ConstructionRange] revision=3 pid=%lu tick=%lu phase=provider-decision owner=%d side=%d policy=%u target=%s target-adjacent=%d at=%d,%d allowed=%d reason=%s provider=%s uid=%u provider-at=%d,%d provider-adjacent=%d base-normal=%d extra-check=%d\n",
+        GetCurrentProcessId(),tick,owner?owner->ArrayIndex:-1,owner?owner->SideIndex:-1,policy,
+        type?type->ID:"none",type?type->Adjacent:0,origin.X,origin.Y,allowed,reason,
+        providerType?providerType->ID:"none",provider?provider->UniqueID:0,at.X,at.Y,
+        building?building->Type->Adjacent:0,building?building->Type->BaseNormal:0,int(RulesExt::Global()->CheckExtraBaseNormal.Get()));
+}
 // Same host-only filters used by the normal cell scanner; ownership and
 // BaseNormal remain native checks in that scanner.
 int ConstructionProviderFilter(BuildingClass* building,BuildingTypeClass* product,int houseIndex,bool skipDisallowed) {
@@ -261,6 +284,7 @@ bool BuildingTypeExt::ConstructionProviderProximity(BuildingTypeClass* type,Hous
         for(auto* building:house->Buildings) {
             if(!building || building->InLimbo || !building->Type)continue;
             const auto range=static_cast<long long>(building->Type->Adjacent)+1;
+            // In provider mode Adjacent=-1 explicitly supplies no build area.
             if(range<=0)continue;
             const auto base=building->GetMapCoords();
             const auto* cells=building->GetFoundationData(true);if(!cells)continue;
@@ -281,14 +305,14 @@ bool BuildingTypeExt::ConstructionProviderProximity(BuildingTypeClass* type,Hous
         }
     }
     std::sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b){return a.Cell.X!=b.Cell.X?a.Cell.X<b.Cell.X:a.Cell.Y<b.Cell.Y;});
-    bool result=false;
+    bool result=false;BuildingClass* firstProvider=nullptr;
     for(const auto& candidate:candidates) {
         auto* building=candidate.Building;
         const int filter=ConstructionProviderFilter(building,type,owner->ArrayIndex,recordCells && ProximityTemp::SkipDisallowed);
-        if(filter<0){if(recordCells)BaseNormalCells.clear();return false;}
+        if(filter<0){if(recordCells)BaseNormalCells.clear();ReportProviderDecision(type,owner,origin,1,false,building,"prohibited-provider");return false;}
         if(!filter)continue;
         const bool qualified=building->Owner==owner?building->Type->BaseNormal:building->Type->EligibileForAllyBuilding;
-        if(qualified){result=true;if(!recordCells)return true;}
+        if(qualified){result=true;if(!firstProvider)firstProvider=building;if(!recordCells){ReportProviderDecision(type,owner,origin,1,true,building,"building-provider");return true;}}
     }
     if(!recordCells && !result && RulesExt::Global()->CheckExtraBaseNormal) {
         const auto* target=BuildingTypeExt::Fetch(type);const auto range=static_cast<long long>(type->Adjacent)+1;
@@ -300,9 +324,10 @@ bool BuildingTypeExt::ConstructionProviderProximity(BuildingTypeClass* type,Hous
             if(!(house==owner?t->ExtraBaseNormal.Get():RulesClass::Instance->BuildOffAlly && house->IsAlliedWith(owner) && t->ExtraBaseForAllyBuilding.Get()))continue;
             if(!target->Adjacent_AllowedExtra.empty() && !target->Adjacent_AllowedExtra.Contains(t->OwnerObject()))continue;
             if(target->Adjacent_DisallowedExtra.Contains(t->OwnerObject()))continue;
-            return true;
+            ReportProviderDecision(type,owner,origin,1,true,unit,"extra-provider");return true;
         }
     }
+    ReportProviderDecision(type,owner,origin,1,result,firstProvider,result?"building-provider":"no-provider");
     return result;
 }
 
@@ -312,6 +337,19 @@ DEFINE_HOOK(0x4A90E2, Construction_UnlimitedPlacement_Shroud, 0x9) {
     GET(BuildingTypeClass*,type,EBX);
     GET_STACK(const int,index,0x34);
     return (ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(index),type)&2)?0x4A919C:0;
+}
+
+// Native grid independently rejects shroud before checking terrain. Replay
+// TEST/JZ/MOV AL completely; do not reveal the cell or force a green result.
+DEFINE_HOOK(0x47ED7E, Construction_UnlimitedPlacement_GridShroud, 0x9)
+{
+	auto& display = DisplayClass::Instance;
+	auto* type = abstract_cast<BuildingTypeClass*>(display.CurrentBuildingType);
+	auto* owner = HouseClass::Array.GetItemOrDefault(display.CurrentBuildingOwnerArrayIndex);
+	if (type && (ConstructionPlacement::Policy(owner, type) & 2)) return 0x47EDBA;
+	if (!R->AL()) return 0x47EDBA;
+	R->AL(display.CurrentFoundation_InAdjacent);
+	return 0x47ED87;
 }
 
 
@@ -511,6 +549,7 @@ DEFINE_HOOK(0x4A8F3E, DisplayClass_BuildingProximityCheck_BeforeChecks, 0x6)
 	ProximityTemp::SkipDisallowed = false;
     const auto policy=ConstructionPlacement::Policy(HouseClass::Array.GetItemOrDefault(houseArrayIndex),pType);
     if(policy&2) {
+        ReportProviderDecision(pType,HouseClass::Array.GetItemOrDefault(houseArrayIndex),*currentPosition,policy,true,nullptr,"unlimited");
         R->Stack<bool>(0x3C,true);ProximityTemp::Build=true;
         return ReturnFromFunction;
     }
@@ -540,6 +579,8 @@ DEFINE_HOOK(0x4A8F3E, DisplayClass_BuildingProximityCheck_BeforeChecks, 0x6)
         return ReturnFromFunction;
     }
     int distance = ProximityTemp::DistanceOverride > 0 ? ProximityTemp::DistanceOverride : pType->Adjacent;
+    if(ProximityTemp::DistanceOverride==0)
+        ReportProviderDecision(pType,HouseClass::Array.GetItemOrDefault(houseArrayIndex),*currentPosition,policy,false,nullptr,"native-path-result-pending");
 	R->EAX(distance);
 	return SkipGameCode;
 }
@@ -1595,6 +1636,19 @@ DEFINE_HOOK(0x4451F8, BuildingClass_KickOutUnit_CleanUpAIBuildingSpace, 0x6)
 	GET(const CellStruct, topLeftCell, EDX);
 
 	const auto pBuildingType = pBuilding->Type;
+	const auto trace = [&](const char* phase) {
+		AIProduction::TracePlacement(pFactory, pBuilding, pBaseNode, topLeftCell, phase);
+	};
+	trace("placement-attempt");
+	// Native FlushForPlacement already counted Busy on this exact node. Do
+	// not look it up again by type after native failure cleanup has erased it.
+	const int failureLimit = RulesExt::Global()->AIBuildingPlacementFailureLimit;
+	if (!pFactory->Owner->IsControlledByHuman() && pBuilding->InLimbo
+		&& pBaseNode && failureLimit > 0 && pBaseNode->Attempts > failureLimit)
+	{
+		trace("placement-limit");
+		return CanNotBuild;
+	}
 
 	// Prohibit AI from building construction yard
 	if (RulesExt::Global()->AIForbidConYard && pBuildingType->ConstructionYard)
@@ -1648,8 +1702,11 @@ DEFINE_HOOK(0x4451F8, BuildingClass_KickOutUnit_CleanUpAIBuildingSpace, 0x6)
 		}
 
 		PlayConstructionYardAnim<true>(pFactory);
+		trace("virtual-placed");
 		return BuildSucceeded;
 	}
+
+	if(const auto redirect=AIProduction::PrepareBuildingPlacement(R))return redirect;
 
 	if (!RulesExt::Global()->ExtendedBuildingPlacing)
 		return 0;
@@ -1687,12 +1744,14 @@ DEFINE_HOOK(0x4451F8, BuildingClass_KickOutUnit_CleanUpAIBuildingSpace, 0x6)
 								break; // No place for cleaning
 						}
 
+						trace("cleanup-wait");
 						return TemporarilyCanNotBuild;
 					}
 					while (false);
 				}
 
 				ClearPlacingBuildingData(&place);
+				trace(canBuild ? "cleanup-unavailable" : "foundation-rejected");
 				return CanNotBuild;
 			}
 			while (false);
@@ -1715,6 +1774,7 @@ DEFINE_HOOK(0x4451F8, BuildingClass_KickOutUnit_CleanUpAIBuildingSpace, 0x6)
 		return CanBuild;
 	}
 
+	trace("unlimbo-rejected");
 	return CanNotBuild;
 }
 

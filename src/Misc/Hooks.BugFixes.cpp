@@ -339,6 +339,10 @@ DEFINE_HOOK(0x70D77F, TechnoClass_FireDeathWeapon_ProjectileFix, 0x8)
 	GET(BulletClass*, pBullet, EBX);
 	GET(CoordStruct const* const, pCoord, EAX);
 
+	GET(TechnoClass*, pVictim, ESI);
+	if (auto const pExt = TechnoExt::TryFetch(pVictim))
+		pExt->ApplyDeathWeaponOwner(pBullet);
+
 	pBullet->SetLocation(*pCoord);
 	pBullet->Explode(true);
 

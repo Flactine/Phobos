@@ -49,6 +49,31 @@ bool PlaceBuildingIdentity::Matches(const BuildingTypeClass* actual,const Buildi
  if(actual==requested)return true;if(!actual||!requested)return false;Build();const int index=actual->ArrayIndex;
  return index>=0&&index<int(Parents.size())&&std::binary_search(Parents[index].begin(),Parents[index].end(),requested->ArrayIndex);
 }
+bool PlaceBuildingIdentity::IsHiddenAIForm(const BuildingTypeClass* type,HouseClass* house){
+ if(!type || !house || type->TechLevel>=0)return false;
+ Build();const int index=type->ArrayIndex;
+ if(index<0 || index>=int(Parents.size()))return false;
+ for(int parent:Parents[index]){
+  const auto* main=BuildingTypeClass::Array.Items[parent];
+  if(main->TechLevel>=0 && main->TechLevel<=house->TechLevel && main->AIBuildThis
+   && house->CanExpectToBuild(main,house->Type->FindParentCountryIndex()))return true;
+ }
+ return false;
+}
+void PlaceBuildingIdentity::AppendIdentities(BuildingTypeClass* actual,std::vector<BuildingTypeClass*>& types){
+ if(!actual)return;Build();
+ const auto append=[&](BuildingTypeClass* type){if(std::find(types.begin(),types.end(),type)==types.end())types.push_back(type);};
+ append(actual);const int index=actual->ArrayIndex;
+ if(index>=0 && index<int(Parents.size()))for(int parent:Parents[index])append(BuildingTypeClass::Array.Items[parent]);
+}
+// Query view consumers must remove every logical identity of an unfinished
+// site, without changing the physical owned/build-limit counters.
+DEFINE_EXPORT(int, Phobos_ConstructionIdentityAliases, const BuildingTypeClass* type,int* output,int capacity){
+ Build();if(!type)return 0;const int index=type->ArrayIndex;
+ if(index<0||index>=int(Parents.size()))return 0;
+ int count=0;const auto add=[&](int value){if(output&&count<capacity)output[count]=value;++count;};
+ add(index);for(int parent:Parents[index])add(parent);return count;
+}
 // Successful native tails: Total committed, ESI=this, EBX=index, ECX=Items.
 // Replay POP ESI / MOV EAX,[ECX+EBX*4] / POP EBX. Refresh a relocated Items.
 static_assert(sizeof(CounterClass)==0x14&&offsetof(CounterClass,Total)==0x10);

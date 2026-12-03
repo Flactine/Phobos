@@ -4,6 +4,7 @@
 #include <Windows.h>
 #include <vector>
 namespace ConstructionPlacement {
+inline unsigned PreviewDepth = 0;
 // Preserve the actual cursor placement context while a visual overlay asks
 // the native placement checker about other locations.
 class PreviewScope {

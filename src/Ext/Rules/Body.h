@@ -510,6 +510,10 @@ public:
 		Valueable<int> AIBuildingPlacementFailureLimit;
 		Valueable<bool> AIPlacementFallbackSearch;
 		Valueable<int> AIPlacementFallbackSearchRadius;
+		Valueable<bool> AIBuildingPlanner;
+		Valueable<bool> AIBuildingPlannerCompact;
+		Valueable<int> AIBuildingPlannerSearchBudget;
+		Valueable<int> AIBuildingPlannerRetryDelay;
 		Valueable<bool> AIAircraftDockGate;
 
 		NullableIdx<AnimTypeClass> Parasite_GrappleAnim;
@@ -1230,6 +1234,10 @@ public:
 			, AIBuildingPlacementFailureLimit { 8 }
 			, AIPlacementFallbackSearch { true }
 			, AIPlacementFallbackSearchRadius { 10 }
+			, AIBuildingPlanner { false }
+			, AIBuildingPlannerCompact { true }
+			, AIBuildingPlannerSearchBudget { 128 }
+			, AIBuildingPlannerRetryDelay { 300 }
 			, AIAircraftDockGate { true }
 
 			/* 碾压等级默认值对齐原版语义 (CrusherLevel 5 > CrushableLevel 1 = 可碾;

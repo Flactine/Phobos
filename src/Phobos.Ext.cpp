@@ -1,6 +1,7 @@
 #include <Phobos.h>
 #include <Misc/LightConvFix.h>
 #include <Misc/BuildRange.h>
+#include <Misc/AITriggerConditions.h>
 #include <Misc/SightEdges.h>
 #include <Misc/SHPScale.h>
 #include <Misc/PlaceBuildingIdentity.h>
@@ -337,7 +338,8 @@ using PhobosTypeRegistry = TypeRegistry <
 	SelectBoxTypeClass,
 	AttachmentClass,
 	AttachmentTypeClass,
-	InsigniaTypeClass
+	InsigniaTypeClass,
+	AITriggerConditions
 	// other classes
 > ;
 
@@ -428,15 +430,19 @@ DEFINE_HOOK(0x67F7C8, LoadGame_Phobos_End, 0x5)
 	return 0;
 }
 
+// Private stream-layout revision; it is independent of the public Recloud
+// version. Replacement death-weapon state must not be decoded as an older layout.
+constexpr int ConstructionSaveLayoutOffset=0x04000000;
 DEFINE_HOOK(0x67D04E, GameSave_SavegameInformation, 0x7)
 {
 	REF_STACK(SavegameInformation, Info, STACK_OFFSET(0x4A4, -0x3F4));
+	Info.InternalVersion += ConstructionSaveLayoutOffset;
 
-	// Bleeding-edge builds (local and nightly) skip the version offset entirely: each one is a
+	// Bleeding-edge builds (local and nightly) skip the public version offset: each one is a
 	// unique snapshot, so version-based filtering would both falsely claim compatibility between
 	// same-version nightlies and hide saves from other bleeding-edge snapshots. Only release and
 	// pre-release builds get the offset, which makes saves from different Phobos versions filter
-	// out of each other's load lists.
+	// out of each other's load lists. The private stream-layout guard above applies to all builds.
 #if defined(RELEASE)
 	Info.InternalVersion = Info.InternalVersion + SAVEGAME_ID;
 #endif
@@ -451,8 +457,9 @@ DEFINE_HOOK(0x67D04E, GameSave_SavegameInformation, 0x7)
 DEFINE_HOOK_AGAIN(0x67FD9D, LoadOptionsClass_GetFileInfo, 0x7)
 DEFINE_HOOK(0x67FDB1, LoadOptionsClass_GetFileInfo, 0x7)
 {
-#if defined(RELEASE)
 	GET(SavegameInformation*, Info, ESI);
+	Info->InternalVersion -= ConstructionSaveLayoutOffset;
+#if defined(RELEASE)
 	Info->InternalVersion = Info->InternalVersion - SAVEGAME_ID;
 #endif
 	return 0;

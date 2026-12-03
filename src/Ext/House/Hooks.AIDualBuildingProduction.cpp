@@ -10,6 +10,9 @@
 #include <ScenarioClass.h>
 
 #include <Ext/BuildingType/Body.h>
+#include <Ext/Rules/Body.h>
+#include <Misc/AIProduction.h>
+#include <Interop/Construction.h>
 
 namespace DualBuildingTemp
 {
@@ -48,11 +51,31 @@ namespace DualBuildingTemp
 	inline bool CanPickNode(HouseClass* pHouse, int index)
 	{
 		auto& node = pHouse->Base.BaseNodes.Items[index];
+		// This selector replaces Base::GetBaseNode(-1), so it must retain the
+		// policies in our 42EB65 / 42EB8E hooks as well as the native checks.
+		// A virtual building has no physical cell for GetBuildingForNode to find.
+		if (node.Placed && node.BuildingTypeIndex >= 0
+			&& node.BuildingTypeIndex < BuildingTypeClass::Array.Count)
+		{
+			const auto type = BuildingTypeClass::Array.Items[node.BuildingTypeIndex];
+			const auto ext = BuildingTypeExt::Fetch(type);
+			if (!ext->AI_BasePlan_Rebuild.Get(RulesExt::Global()->AI_BasePlan_Rebuild))
+				return false;
+		}
+
 		if (reinterpret_cast<bool(__thiscall*)(BaseClass*, int)>(0x42E780)(&pHouse->Base, index))
 			return false;
 
 		if (!*reinterpret_cast<const DWORD*>(0xA8B238) || !node.Placed)
 			return true;
+
+		if (node.BuildingTypeIndex >= 0 && node.BuildingTypeIndex < BuildingTypeClass::Array.Count)
+		{
+			const auto type = BuildingTypeClass::Array.Items[node.BuildingTypeIndex];
+			if (BuildingTypeExt::Fetch(type)->LimboBuild
+				|| (type->ConstructionYard && RulesExt::Global()->AIForbidConYard))
+				return false;
+		}
 
 		if (!pHouse->IsValidBaseNode(&node))
 			return false;
@@ -92,11 +115,9 @@ namespace DualBuildingTemp
 	// Skip only the exact defense job already accepted by the native scheduler,
 	// or a job abandoned after its placement retries. Future Combat nodes must
 	// remain in the native sequence, including -1 defense / -2 stop / -3 wall.
-	inline BaseNodeClass* PickAvailableBuildingNode(HouseClass* pHouse)
+	inline bool AvailableBuildingNode(HouseClass* pHouse,int i)
 	{
 		auto& nodes = pHouse->Base.BaseNodes;
-
-		for (int i = 0; i < nodes.Count; ++i)
 		{
 			auto& node = nodes.Items[i];
 
@@ -107,21 +128,28 @@ namespace DualBuildingTemp
 					&& pExt->ProducingDefenseBuildingTypeIndex == node.BuildingTypeIndex
 					&& pExt->AIDefenseNodeCoords == node.MapCoords)
 				{
-					continue;
+					return false;
 				}
+				// In adaptive mode the ordinary slot may develop while the
+				// independent defense slot owns its already accepted product.
+				if(AIConstructionPlanner::Enabled(pHouse) && pExt->AIDefenseFactory)return false;
 
 				if (std::find(pExt->AIDefenseAbandonedNodes.begin(), pExt->AIDefenseAbandonedNodes.end(),
 					node.MapCoords) != pExt->AIDefenseAbandonedNodes.end())
 				{
-					continue;
+					return false;
 				}
 			}
 
 			// 节点位置已有建筑 → 跳过（与原版一致）
-			if (CanPickNode(pHouse, i))
-				return &node;
+			return CanPickNode(pHouse,i);
 		}
-
+	}
+	inline BaseNodeClass* PickAvailableBuildingNode(HouseClass* pHouse)
+	{
+		if(AIConstructionPlanner::Enabled(pHouse))return AIConstructionPlanner::Select(pHouse,AvailableBuildingNode);
+		for(int i=0;i<pHouse->Base.BaseNodes.Count;++i)
+			if(AvailableBuildingNode(pHouse,i))return &pHouse->Base.BaseNodes.Items[i];
 		return nullptr;
 	}
 }
@@ -176,6 +204,9 @@ void HouseExt::UpdateAIDefenseProduction()
 			this->ClearAIDefenseFactory();
 			return;
 		}
+		// The first successful placement only starts Kaleidoscope construction.
+		// Its completion transaction owns payment and eventual queue teardown.
+		if (ConstructionInterop::FactoryState(pFactory)==2)return;
 
 		// Match native factory startup and BuildingExt::UpdateFactoryQueues.
 		// A disabled/unpowered yard suspends progress without losing paid work.
@@ -215,11 +246,22 @@ void HouseExt::UpdateAIDefenseProduction()
 		if (DualBuildingTemp::PlaceDefense(pThis, pType, this->AIDefenseNodeCoords))
 		{
 			this->MarkAIDefenseNodePlaced();
+			if (this->AIDefenseFactory && ConstructionInterop::FactoryState(this->AIDefenseFactory))return;
 			this->ClearAIDefenseFactory();
+		}
+		else if(AIConstructionPlanner::Manages(pThis,pType) && AIConstructionPlanner::Deferred(pThis,defIdx))
+		{
+			this->ClearAIDefenseFactory();
+		}
+		else if(AIConstructionPlanner::Searching(pThis,defIdx))
+		{
+			// Search is resumable, not a failed placement attempt.
 		}
 		else if (++this->AIDefensePlaceAttempts >= DualBuildingTemp::MaxPlaceAttempts)
 		{
-			this->AIDefenseAbandonedNodes.push_back(this->AIDefenseNodeCoords);
+			if(AIConstructionPlanner::Manages(pThis,pType))
+				AIConstructionPlanner::Defer(pThis,defIdx,"defense-demand-deferred",this->AIDefenseNodeCoords);
+			else this->AIDefenseAbandonedNodes.push_back(this->AIDefenseNodeCoords);
 			this->ClearAIDefenseFactory();
 		}
 
@@ -356,6 +398,7 @@ DEFINE_HOOK(0x4FE401, HouseClass_AI_BuildingProduction_PickNode, 0xD)
 
 	GET(HouseClass* const, pThis, EBP);
 
+	AIProduction::RefreshVirtualBuildingPlan(pThis);
 	R->EAX(DualBuildingTemp::PickAvailableBuildingNode(pThis));
 	return AfterPick;
 }
@@ -382,6 +425,12 @@ DEFINE_HOOK(0x4FEA3C, HouseClass_AI_BuildingProduction_DispatchDefense, 0xC)
 	enum { AfterDispatch = 0x4FEA48 };
 	GET(HouseClass* const, pThis, EBP);
 	GET_STACK(BaseNodeClass* const, pNode, 0x10);
+	// A negative defense marker was only expanded by native code after Select.
+	// Validate its resolved type before accepting a paid product as well.
+	if(AIConstructionPlanner::Enabled(pThis) && pNode && pNode->BuildingTypeIndex>=0
+		&& pNode->BuildingTypeIndex<BuildingTypeClass::Array.Count
+		&& !AIConstructionPlanner::PrerequisitesReady(pThis,BuildingTypeClass::Array.Items[pNode->BuildingTypeIndex]))
+		return AfterDispatch;
 	if (!pNode || !DualBuildingTemp::UsesDefenseLine(pThis) || !DualBuildingTemp::IsDefenseLineNode(*pNode))
 		return 0;
 

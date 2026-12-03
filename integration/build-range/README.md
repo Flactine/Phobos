@@ -15,11 +15,19 @@
 - 上游 `WORD Lut[4][65536]` 占524288字节，其中第0组没有使用。按相同 RGB565 整数混色公式分解成3种颜色的32个红、64个绿、32个蓝通道，共768字节；仍保留上游的舍入与低不透明度可见性处理。32bpp分支保留原式及高字节。
 - 填色最终是直接处理像素，不调用矩形引擎混色器，因此移除多余的跨度向量与哈希矩形纵向合并，直接缓存不相交的逐行色段。保留投影、色段和轮廓缓存，以及按格子快照检测变动、候选地基脏标记和覆盖计数。候选地基的3×3邻域即使位于着色范围外也记录快照，保证附近岸边等变化可以触发重新判定，但不把这些跟踪格额外着色。
 - 移除每个候选地基临时分配的格子向量，直接遍历已有稳定地基数组。基地签名仅检查己方和允许盟友的房屋建筑列表与现有额外范围单位索引，不扫敌方建筑或地图；每个刷新间隔检查一次，保证移动范围提供者和建造阶段变化能够更新。
-- 上游 Fogged/HasFogged 缓冲只写不读，无法实现其文字描述的迷雾遮蔽。移除死缓冲，用原生 IsShrouded（487950最终调用586360）与 Foggedness 状态遮蔽输出，同时纳入格子快照比较；可见性或高度改变时使投影缓存失效，避免旧像素残留。
+- 上游 Fogged/HasFogged 缓冲只写不读，无法实现其文字描述的迷雾遮蔽。移除死缓冲，使用原生 IsShrouded（487950最终调用586360）遮蔽黑幕输出，同时纳入格子快照比较；可见性或高度改变时使投影缓存失效，避免旧像素残留。修订3移除额外的 Foggedness==-1 条件：Foggedness 是绘制边缘帧，不能代替原生放置的黑幕判定，否则会少画引擎仍允许放置的格子。不改变地图可见性或实际放置资格。
 - 本分支没有上游 ZoomManager，使用现有原生 Tactical/DSurface 投影和视口缓存，不引入另一套缩放模块。
 - 所有范围仅计算视口及原生地形高度范围反投影得到的窗口，并与基地范围边界相交；窗口外保留完整地基与岸边依赖边距，覆盖可能影响可见格的候选。使用 TacticalClass 原生投影公式、MapClass::MaxLevel、LevelHeight 和 BridgeHeight。滚动视口后更新，不扫描整张地图。
 
 ## 验证边界
+
+填色修订3在启动日志标记 visibility=native-shroud；cursor 记录原版当前范围结果、对应缓存格的范围/合法覆盖计数/显示类型及引擎黑幕与 Foggedness 状态，限32条、间隔至少500ms、同类型同落点不重复，且不额外调用放置查询。用于区分范围计算、可见性裁切和绘制问题；native-adjacent 不是完整的地形/占用可放置结果。
+
+范围诊断 revision=3：启动阶段在 debug.log 标记 ready；provider-input 复用填色边界现有建筑遍历，限64条，记录所属方 SideIndex、有效策略、建筑实际 Adjacent/BaseNormal；provider-decision 记录普通鼠标查询的反转判定及首个放行者（或 no-provider/unlimited/native-path-result-pending），限192条且间隔至少250ms。填色探针通过 PreviewScope 深度排除，不消耗鼠标诊断预算。该诊断不改变资格和放置结果；provider-decision 是提供者分支的结果，不表示整个放置事务成功。缺少上述数据时不能仅凭配置文本认定 BaseNormal 越过了 Adjacent=-1。
+
+AdjacentProvider 开启时，建筑自身 Adjacent=-1 不提供范围。实际放置的 ConstructionProviderProximity 已按 Adjacent+1<=0 排除；填色的工作边界也执行同一条件，避免为禁用提供者生成无用计算区域。非反转模式、额外范围单位和无限放置沿用原规则。
+
+当前实际放置形态的有效 `Construction.UnlimitedPlacement` 为 yes 时，在派生范围生成前直接跳过 BuildRange.Fill 的填色与轮廓，并撤销旧缓存及未完成任务。使用既有 ConstructionPlacement::Policy 查询，保留建筑显式 yes/no 覆盖 Side 的优先级；PlaceBuilding.Extra 按 CurrentBuildingType 的实际形态判断。恢复有限放置后重新生成范围。原生放置网格、放置资格与其他预览不变；不修改全局 BuildRange.Fill 配置、不增加钩子或扫描。
 
 构建实际 Phobos.dll，检查产物隐私及既有钩子登记，记录相对移植前同配置 Release DLL 的文件大小和 PE 数据段变化。源码对照不等于游戏实测，不编写独立回归测试。开发者需在新对局验证陆地/水上、移动阻挡、大/自定义地基、盟友及 ExtraBaseNormal、迷雾更新、反转 Adjacent、建筑覆盖无限放置和滚动视口。
 

@@ -1,5 +1,34 @@
 # 工程师入口外读条（Phobos-Mix）
 
+## 修订6：阻止 AI 重复发令并保留同一次占领
+
+PID4032的反馈日志显示同一工程师1086960、同一建筑1071998，在10006至10070帧反复
+start=180／cancel-order=179共64轮，CurrentMission=8（Capture）、QueuedMission=1
+（Attack），Target与Destination始终匹配。日志证明取消条件和启动条件不一致导致
+每帧重置；单凭这些状态不能推断所有排队指令的调用来源。
+
+源码另确认Phobos攻击脚本的既有目标维护分支把Capture也归入Other cases，因其不是
+Attack／Unload／Selling而再次QueueMission(Attack,false)。首次目标分支在同目标时
+也会QueueMission(Attack,true)。新增的同目标占领检查放在这两处发令之前：仅非人类
+工程师、已启动的延迟订单、CurrentMission=Capture、目标及目的地完全相同、双方归属
+仍匹配且目标活着时跳过重复命令；有效的新目标、移动／停止指令继续走原分支。
+
+原生Team::AttackFocus也在6EB60B每成员入口增加六字节MOV AL,[ESI+90h]共享保护。
+此时EDI=Team、ESI=member，尚无内层未清理栈参数；同一次等待／已释放进入订单续至
+6EB807的原生类型检查与循环后处理。对步兵仍沿原分支设置BL并推进NextTeamMember，
+不提前结束整队任务，不跳入或越过其他声明的覆盖区间。关闭读条或尚未启动时原样重放。
+
+读条启动和更新共用CaptureOrderMatches。只有AI仍在Capture且Target／Destination
+均为同一建筑时容忍已排队的Attack；不清空或改写原队列，也不按队列存在就清零。
+移动、停止、换目标及玩家其他任务仍取消，并阻止本次Walk检查立即重新启动。
+完成仍只SetDestination一次，由原版决定能否进入；不直接改所属、传送或消费工程师。
+
+revision=6状态日志增加source、PID/tick与ai-repeat-suppressed；每个订单只记录第一次
+拦截，仍受原128条总上限约束。新增布尔字段只用于日志去重，不序列化，不改变存档流。
+既有建筑覆盖、Neutral免读条、多工程师规则、Idle和SHP进度绘制不变。
+构建及检查通过后由开发者验证游戏行为，不增加独立回归套件；未测量重复发令的耗时，
+不能据此承诺FPS增幅。
+
 ## 修订4：读条完成后恢复原生进入
 
 反馈日志包含两名工程师对同一目标启动180帧等待的记录，但修订3没有完成或取消记录，不能据此确认是任务被改写、失能还是完成后停滞。已确认实现缺口是完成时仅解除Walk::Process拦截，未对强制Idle和暂停期间的原生目的地状态执行一次性恢复。

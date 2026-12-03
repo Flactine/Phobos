@@ -4,35 +4,55 @@
 #include <BuildingClass.h>
 #include <FactoryClass.h>
 #include <MapClass.h>
+#include <Unsorted.h>
 #include <Utilities/Debug.h>
+#include <Misc/AIProduction.h>
+#include <Misc/AIConstructionPlanner.h>
 #include <algorithm>
 #include <cmath>
 
-namespace {
-BaseNodeClass* ProductNode(HouseClass* house, BuildingClass* product) {
-    // Same lookup as native KickOutUnit 444F62, ArrayIndex, not the first node.
-    return product ? reinterpret_cast<BaseNodeClass*(__thiscall*)(BaseClass*, int)>(0x42EB20)
-        (&house->Base, product->Type->ArrayIndex) : nullptr;
+void AIProduction::TracePlacement(BuildingClass* builder, BuildingClass* product,
+    const BaseNodeClass* node, const CellStruct& cell, const char* phase) {
+    if (!builder || !product || builder->Owner->IsControlledByHuman()) return;
+    // Only real placement attempts, capped for the process; no per-frame scan.
+    static unsigned reports = 0;
+    if (reports++ >= 256) return;
+    auto* house = builder->Owner;
+    int nodeIndex = -1;
+    const auto& nodes = house->Base.BaseNodes;
+    for (int i = 0; node && i < nodes.Count; ++i)
+        if (&nodes.Items[i] == node) { nodeIndex = i; break; }
+    Debug::Log("[AIProduction] revision=4 phase=%s house=%d product=%d type=%s builder=%d cell=%d,%d node=%d nodes=%d placed=%d attempts=%d limbo=%d frame=%d pid=%lu tick=%lu\n",
+        phase, house->ArrayIndex, product->UniqueID, product->Type->ID, builder->UniqueID,
+        int(cell.X), int(cell.Y), nodeIndex, nodes.Count,
+        nodeIndex >= 0 ? int(node->Placed) : -1, nodeIndex >= 0 ? node->Attempts : -1,
+        int(product->InLimbo), Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
 }
+
+namespace {
 bool FailureEnabled(HouseClass* house) {
     return house && !house->IsControlledByHuman() && RulesExt::Global()->AIBuildingPlacementFailureLimit > 0;
 }
-void RemoveNode(HouseClass* house, BaseNodeClass* node) {
-    auto& nodes = house->Base.BaseNodes;
-    for (int i = 0; i < nodes.Count; ++i)
-        if (&nodes.Items[i] == node) {
-            static unsigned reports = 0;
-            if (reports++ < 32)
-                Debug::Log("[AIProduction] revision=2 phase=placement-abandoned house=%d type=%d attempts=%d pid=%lu tick=%lu\n",
-                    house->ArrayIndex, node->BuildingTypeIndex, node->Attempts, GetCurrentProcessId(), GetTickCount());
-            nodes.RemoveItem(i); return;
+DWORD FailedSearch(REGISTERS* R) {
+    auto* builder = R->ESI<BuildingClass*>();
+    auto* house = builder->Owner;
+    if (!FailureEnabled(house)) return 0;
+    auto* node = R->Stack<BaseNodeClass*>(0x14);
+    // The exact node is still live here. After KickOutUnit returns it may
+    // already be removed, and a lookup by type can resolve the NEXT refinery.
+    for (const auto& live : house->Base.BaseNodes)
+        if (&live == node) {
+            R->EBX(node);
+            return 0x4454E6; // Native failure setup, then unified handling below.
         }
+    return 0;
 }
 bool FallbackEnabled(HouseClass* house) {
     return house && !house->IsControlledByHuman() && RulesExt::Global()->AIPlacementFallbackSearch;
 }
 bool CanPlaceAt(HouseClass* house, BuildingTypeClass* type, CellStruct cell,
     int spacing, int level, int width, int height) {
+    if(cell==CellStruct::Empty || !MapClass::Instance.IsWithinUsableArea(cell,false))return false;
     RectangleStruct rect {cell.X - spacing, cell.Y - spacing, width + 2 * spacing, height + 2 * spacing};
     using Buildable = bool(__thiscall*)(MapClass*, RectangleStruct*, int);
     using Spacer = bool(__thiscall*)(HouseClass*, BuildingTypeClass*, CellStruct*);
@@ -45,8 +65,13 @@ bool CanPlaceAt(HouseClass* house, BuildingTypeClass* type, CellStruct cell,
     return target && std::abs(level - int(target->Level)) < 3
         && reinterpret_cast<Spacer>(0x50B760)(house, type, &cell);
 }
-bool FindFallback(BuildingClass* builder, BuildingTypeClass* type, CellStruct& out) {
+bool FindFallback(BuildingClass* builder, BuildingTypeClass* type, CellStruct& out,
+    AIConstructionPlanner::SiteResult* adaptive=nullptr) {
     auto* house = builder->Owner;
+    const auto status=AIConstructionPlanner::FindSite(house,type,out);
+    if(adaptive)*adaptive=status;
+    if(status==AIConstructionPlanner::SiteResult::Found)return true;
+    if(status!=AIConstructionPlanner::SiteResult::Native)return false;
     if (!FallbackEnabled(house) || !type || type->Naval || type->PowersUpBuilding[0]
         || !BuildingTypeExt::Fetch(type)->PowersUp_Buildings.empty()) return false;
     auto center = house->Base.Center;
@@ -75,17 +100,122 @@ void StoreFallback(REGISTERS* R, const CellStruct& cell) {
     coord = CellClass::Cell2Coord(cell);
     R->EAX(coord.X); R->EBP(coord.Y);
 }
+DWORD AdaptiveResult(REGISTERS* R,AIConstructionPlanner::SiteResult result) {
+    using Result=AIConstructionPlanner::SiteResult;
+    if(result!=Result::Pending && result!=Result::Deferred)return 0;
+    auto* builder=R->ESI<BuildingClass*>();
+    auto* product=R->EDI<BuildingClass*>();
+    auto* house=builder->Owner;
+    if(result==Result::Pending) {
+        if(builder->Factory && builder->Factory->Object==product)
+            house->ProducingBuildingTypeIndex=product->Type->ArrayIndex;
+        return 0x4452C5; // Busy: resumable search, no failure increment.
+    }
+    const auto* node=R->Stack<BaseNodeClass*>(0x14);
+    for(auto& live:house->Base.BaseNodes)if(&live==node) {
+        if(live.BuildingTypeIndex!=product->Type->ArrayIndex)
+            AIConstructionPlanner::Defer(house,live.BuildingTypeIndex,"variant-demand-deferred",live.MapCoords);
+        live.MapCoords=CellStruct::Empty;live.Attempts=0;break;
+    }
+    // Native factory cancellation refunds once. Preserve the demand node;
+    // the planner will review it after its cooldown or a layout change.
+    return 0x445696;
+}
+}
+
+unsigned long AIProduction::PrepareBuildingPlacement(REGISTERS* R) {
+    auto* builder=R->ESI<BuildingClass*>();
+    if(builder->Owner->IsControlledByHuman())return 0;
+    auto* type=R->EDI<BuildingClass*>()->Type;
+    if(type->PowersUpBuilding[0] || !BuildingTypeExt::Fetch(type)->PowersUp_Buildings.empty()
+        || type->Wall || type->ToOverlay)return 0;
+    const auto cell=R->EDX<CellStruct>();
+    if(cell!=CellStruct::Empty && MapClass::Instance.IsWithinUsableArea(cell,false))return 0;
+    CellStruct fallback;
+    AIConstructionPlanner::SiteResult status;
+    if(FindFallback(builder,R->EDI<BuildingClass*>()->Type,fallback,&status)) {
+        TracePlacement(builder,R->EDI<BuildingClass*>(),R->EBX<BaseNodeClass*>(),fallback,"invalid-site-fallback");
+        StoreFallback(R,fallback);
+        return 0x445151;
+    }
+    if(const auto redirect=AdaptiveResult(R,status))return redirect;
+    // Invalid (0,0) cells can reach this point without passing the native
+    // CoordStruct::Empty branch. Never attempt Unlimbo at that sentinel.
+    return FailedSearch(R);
+}
+
+// Native permanent-failure path, before it clears coordinates. Ordinary
+// building failures used to leave Attempts=0 and repeatedly repurchase the
+// same order. Keep the paid product while retrying; drop the exact node once
+// the configured limit is exceeded. No lookup by type after node deletion.
+DEFINE_HOOK(0x4454F0, BuildingClass_KickOutUnit_ExactPlacementFailure, 0x6)
+{
+    auto* builder=R->ESI<BuildingClass*>();
+    auto* product=R->EDI<BuildingClass*>();
+    auto* house=builder->Owner;
+    auto* node=R->EBX<BaseNodeClass*>();
+    const bool adaptive=AIConstructionPlanner::Manages(house,product->Type);
+    if((!FailureEnabled(house) && !adaptive) || !product->InLimbo || product->Type->PowersUpBuilding[0]
+        || !BuildingTypeExt::Fetch(product->Type)->PowersUp_Buildings.empty()
+        || product->Type->Wall || product->Type->ToOverlay)return 0;
+    auto& nodes=house->Base.BaseNodes;
+    for(int i=0;i<nodes.Count;++i)if(&nodes.Items[i]==node) {
+        const int limit=adaptive?std::max(1,RulesExt::Global()->AIBuildingPlacementFailureLimit.Get())
+            :RulesExt::Global()->AIBuildingPlacementFailureLimit.Get();
+        const int attempts=node->Attempts>limit
+            ? node->Attempts : house->Base.FailedToPlaceNode(node);
+        AIProduction::TracePlacement(builder,product,node,node->MapCoords,
+            attempts>limit?(adaptive?"demand-deferred":"placement-abandoned"):"placement-retry");
+        if(attempts>limit) {
+            if(adaptive) {
+                AIConstructionPlanner::Defer(house,node->BuildingTypeIndex,"paid-demand-deferred",node->MapCoords);
+                node->MapCoords=CellStruct::Empty;node->Attempts=0;
+                return 0x445696;
+            }
+            nodes.RemoveItem(i);
+            return 0x445696; // Failed -> native factory cancellation/destruction.
+        }
+        node->MapCoords=CellStruct::Empty;
+        // The native main queue must finish retrying this order before the
+        // scheduler chooses another. Independent defense queues own their slot.
+        if(builder->Factory && builder->Factory->Object==product)
+            house->ProducingBuildingTypeIndex=product->Type->ArrayIndex;
+        return 0x4452C5; // Busy epilogue; Attempts was incremented exactly once.
+    }
+    return 0;
+}
+
+// Native FlushForPlacement==1 has already incremented this node at 445244.
+// Intercept the complete MOV ECX,[Session] before the old node-removal path.
+// New strategy retains the demand and lets native Abandon refund its product.
+DEFINE_HOOK(0x445249,BuildingClass_AdaptivePlacementBusyDemand,0x6)
+{
+    auto* builder=R->ESI<BuildingClass*>();
+    auto* product=R->EDI<BuildingClass*>();
+    auto* house=builder->Owner;
+    if(!product->InLimbo || !AIConstructionPlanner::Manages(house,product->Type))return 0;
+    auto* node=R->EBX<BaseNodeClass*>();
+    for(auto& live:house->Base.BaseNodes)if(&live==node) {
+        const int configured=RulesExt::Global()->AIBuildingPlacementFailureLimit.Get();
+        const int limit=std::max(1,configured>0?configured:RulesClass::Instance->MaximumBuildingPlacementFailures);
+        if(live.Attempts>limit) {
+            AIConstructionPlanner::Defer(house,live.BuildingTypeIndex,"clearing-demand-deferred",live.MapCoords);
+            live.Attempts=0;live.MapCoords=CellStruct::Empty;
+            return 0x445696;
+        }
+        if(builder->Factory && builder->Factory->Object==product)
+            house->ProducingBuildingTypeIndex=product->Type->ArrayIndex;
+        return 0x4452C5;
+    }
+    return 0;
 }
 
 // Replay complete MOV EDX,[EDI] / MOV ECX,EDI / CALL [EDX+2C] (7 bytes).
 DEFINE_HOOK(0x4501FF, BuildingClass_UpdateFactory_FailedPlacement, 0x7)
 {
     auto* builder = R->ESI<BuildingClass*>();
-    auto* house = builder->Owner;
-    if (FailureEnabled(house))
-        if (auto* node = ProductNode(house, abstract_cast<BuildingClass*>(R->EDI<TechnoClass*>()));
-            node && house->Base.FailedToPlaceNode(node) > RulesExt::Global()->AIBuildingPlacementFailureLimit)
-            RemoveNode(house, node);
+    auto* product = abstract_cast<BuildingClass*>(R->EDI<TechnoClass*>());
+    AIProduction::TracePlacement(builder, product, nullptr, CellStruct::Empty, "factory-failed");
     return 0; // Native AbandonProduction + virtual destruction owns cleanup.
 }
 
@@ -96,17 +226,12 @@ DEFINE_HOOK(0x4501CB, BuildingClass_UpdateFactory_BusyPlacement, 0x5)
     auto* house = builder->Owner;
     if (!FailureEnabled(house)) return 0;
     auto* product = abstract_cast<BuildingClass*>(R->EDI<TechnoClass*>());
+    AIProduction::TracePlacement(builder, product, nullptr, CellStruct::Empty, "factory-busy");
     // Kaleidoscope's accepted construction site returns Busy while already on
     // the map. It is not a failed placement; never abandon that live site.
     if (!product || !product->InLimbo) return 0;
-    // Native FlushForPlacement==1 already incremented Attempts at 445244.
-    // Counting here again both halves the limit and can hit a different node
-    // after native code has removed the old node. Only observe the saved count.
-    if (auto* node = ProductNode(house, product);
-        node && node->Attempts > RulesExt::Global()->AIBuildingPlacementFailureLimit) {
-        RemoveNode(house, node);
-        return 0x450226;
-    }
+    // Exact-node retry enforcement runs in the shared 4451F8 entry. Never
+    // re-resolve by type here after native code may have deleted that node.
     return 0;
 }
 
@@ -115,7 +240,15 @@ DEFINE_HOOK(0x4501CB, BuildingClass_UpdateFactory_BusyPlacement, 0x5)
 DEFINE_HOOK(0x445614, BuildingClass_KickOutUnit_PlacementFallback_Search, 0xA)
 {
     CellStruct cell;
-    if (!FindFallback(R->ESI<BuildingClass*>(), R->Stack<BuildingTypeClass*>(0x1C), cell)) return 0;
+    AIConstructionPlanner::SiteResult status;
+    const bool found = FindFallback(R->ESI<BuildingClass*>(), R->Stack<BuildingTypeClass*>(0x1C), cell,&status);
+    AIProduction::TracePlacement(R->ESI<BuildingClass*>(), R->EDI<BuildingClass*>(),
+        R->Stack<BaseNodeClass*>(0x14), found ? cell : CellStruct::Empty,
+        found ? "fallback-found" : "fallback-empty");
+    if (!found) {
+        if(const auto redirect=AdaptiveResult(R,status))return redirect;
+        return FailedSearch(R);
+    }
     StoreFallback(R, cell);
     return 0x445151; // Node reload/writeback starts here, NOT at 445150.
 }
@@ -126,7 +259,11 @@ DEFINE_HOOK(0x44501E, BuildingClass_KickOutUnit_PlacementFallback_Rescan, 0x7)
 {
     if (CoordStruct::Empty.Z != 0) return 0;
     CellStruct cell;
-    if (!FindFallback(R->ESI<BuildingClass*>(), R->Stack<BuildingTypeClass*>(0x1C), cell)) return 0;
+    AIConstructionPlanner::SiteResult status;
+    if (!FindFallback(R->ESI<BuildingClass*>(), R->Stack<BuildingTypeClass*>(0x1C), cell,&status)) {
+        if(const auto redirect=AdaptiveResult(R,status))return redirect;
+        return FailedSearch(R);
+    }
     StoreFallback(R, cell);
     return 0x445151;
 }

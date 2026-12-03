@@ -5,6 +5,8 @@
 #include <Ext/WeaponType/Body.h>
 #include <Ext/WarheadType/Body.h>
 #include <Ext/Cell/Body.h>
+#include <Interop/RadiationPerformance.h>
+#include <LightSourceClass.h>
 
 namespace RadiationCellTemp
 {
@@ -62,6 +64,7 @@ DEFINE_HOOK(0x46ADE0, BulletClass_ApplyRadiation_Unused, 0x5)
 // Fix for desolator
 DEFINE_HOOK(0x5213B4, InfantryClass_AIDeployment_CheckRad, 0x7)
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::DeployCheck);
 	enum { FireCheck = 0x5213F4, SetMissionRate = 0x521484 };
 
 	GET(InfantryClass*, pInfantry, ESI);
@@ -122,6 +125,8 @@ DEFINE_HOOK(0x521478, InfantryClass_AIDeployment_FireNotOKCloakFix, 0x4)
 // Too OP, be aware
 DEFINE_HOOK(0x43FB23, BuildingClass_AI_Radiation, 0x5)
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::BuildingApply);
+	RadiationPerformance::AddWork(RadiationPerformance::Work::BuildingChecks);
 	GET(BuildingClass* const, pBuilding, ECX);
 
 	if (pBuilding->Type->ImmuneToRadiation || pBuilding->InLimbo || pBuilding->IsBeingWarpedOut() || pBuilding->TemporalTargetingMe)
@@ -140,6 +145,7 @@ DEFINE_HOOK(0x43FB23, BuildingClass_AI_Radiation, 0x5)
 
 	for (auto pFoundation = pBuilding->GetFoundationData(false); *pFoundation != CellStruct { 0x7FFF, 0x7FFF }; ++pFoundation)
 	{
+		RadiationPerformance::AddWork(RadiationPerformance::Work::FoundationCells);
 		const auto nCurrentCoord = buildingCoords + *pFoundation;
 		const auto pCell = MapClass::Instance.TryGetCellAt(nCurrentCoord);
 
@@ -150,65 +156,69 @@ DEFINE_HOOK(0x43FB23, BuildingClass_AI_Radiation, 0x5)
 
 		if (pCellExt->RadLevels.empty())
 			continue;
+		RadiationPerformance::AddWork(RadiationPerformance::Work::BuildingListItems,static_cast<unsigned>(pCellExt->RadLevels.size()));
 
 		auto& types = RadiationCellTemp::Types;
 		auto& entries = RadiationCellTemp::Entries;
 
-		types.clear();
-		types.reserve(RadTypeClass::Array.size());
-		entries.clear();
-		entries.reserve(pCellExt->RadLevels.size());
-
-		for (const auto& [pRadSite, radLevel] : pCellExt->RadLevels)
 		{
-			if (radLevel <= 0)
-				continue;
+			RadiationPerformance::Scope gather(RadiationPerformance::Phase::BuildingGather);
+			types.clear();
+			types.reserve(RadTypeClass::Array.size());
+			entries.clear();
+			entries.reserve(pCellExt->RadLevels.size());
 
-			const auto pRadExt = RadSiteExt::Fetch(pRadSite);
-			const auto pRadType = pRadExt->Type;
-			const int maxDamageCount = pRadType->GetBuildingDamageMaxCount();
-
-			if (maxDamageCount > 0 && damageCounts[pRadSite] >= maxDamageCount)
-				continue;
-
-			if (!pRadType->GetWarhead())
-				continue;
-
-			if (!RulesExt::Global()->UseGlobalRadApplicationDelay)
+			for (const auto& [pRadSite, radLevel] : pCellExt->RadLevels)
 			{
-				const int delay = pRadType->GetBuildingApplicationDelay();
-
-				if (delay == 0 || Unsorted::CurrentFrame % delay)
+				if (radLevel <= 0)
 					continue;
+
+				const auto pRadExt = RadSiteExt::Fetch(pRadSite);
+				const auto pRadType = pRadExt->Type;
+				const int maxDamageCount = pRadType->GetBuildingDamageMaxCount();
+
+				if (maxDamageCount > 0 && damageCounts[pRadSite] >= maxDamageCount)
+					continue;
+
+				if (!pRadType->GetWarhead())
+					continue;
+
+				if (!RulesExt::Global()->UseGlobalRadApplicationDelay)
+				{
+					const int delay = pRadType->GetBuildingApplicationDelay();
+
+					if (delay == 0 || Unsorted::CurrentFrame % delay)
+						continue;
+				}
+
+				const auto it = std::find(types.begin(), types.end(), pRadType);
+				size_t group = 0;
+
+				if (it == types.end())
+				{
+					group = types.size();
+					types.push_back(pRadType);
+				}
+				else
+				{
+					group = static_cast<size_t>(it - types.begin());
+				}
+
+				entries.push_back({ pRadSite, radLevel, group, entries.size() });
 			}
 
-			const auto it = std::find(types.begin(), types.end(), pRadType);
-			size_t group = 0;
+			std::sort(entries.begin(), entries.end(), [](RadiationCellTemp::Entry const& left, RadiationCellTemp::Entry const& right)
+				{
+					if (left.Group != right.Group)
+						return left.Group < right.Group;
 
-			if (it == types.end())
-			{
-				group = types.size();
-				types.push_back(pRadType);
-			}
-			else
-			{
-				group = static_cast<size_t>(it - types.begin());
-			}
+					if (left.Level != right.Level)
+						return left.Level > right.Level;
 
-			entries.push_back({ pRadSite, radLevel, group, entries.size() });
-		}
+					return left.Order < right.Order;
+				});
 
-		std::sort(entries.begin(), entries.end(), [](RadiationCellTemp::Entry const& left, RadiationCellTemp::Entry const& right)
-			{
-				if (left.Group != right.Group)
-					return left.Group < right.Group;
-
-				if (left.Level != right.Level)
-					return left.Level > right.Level;
-
-				return left.Order < right.Order;
-			});
-
+		} // gather/sort; damage is timed separately
 		for (size_t i = 0; i < entries.size(); )
 		{
 			const size_t group = entries[i].Group;
@@ -250,6 +260,8 @@ DEFINE_JUMP(LJMP, 0x4DA554, 0x4DA56E);
 // Hook Adjusted to support Ares RadImmune Ability check
 DEFINE_HOOK(0x4DA59F, FootClass_AI_Radiation, 0x0)
 {
+	RadiationPerformance::Scope performance(RadiationPerformance::Phase::FootApply);
+	RadiationPerformance::AddWork(RadiationPerformance::Work::FootChecks);
 	enum { Continue = 0x4DA63B, ReturnFromFunction = 0x4DAF00 };
 
 	GET(FootClass* const, pFoot, ESI);
@@ -263,61 +275,65 @@ DEFINE_HOOK(0x4DA59F, FootClass_AI_Radiation, 0x0)
 
 		if (pCellExt->RadLevels.empty())
 			return pFoot->IsAlive ? Continue : ReturnFromFunction;
+		RadiationPerformance::AddWork(RadiationPerformance::Work::FootListItems,static_cast<unsigned>(pCellExt->RadLevels.size()));
 
 		auto& types = RadiationCellTemp::Types;
 		auto& entries = RadiationCellTemp::Entries;
 
-		types.clear();
-		types.reserve(RadTypeClass::Array.size());
-		entries.clear();
-		entries.reserve(pCellExt->RadLevels.size());
-
-		for (const auto& [pRadSite, radLevel] : pCellExt->RadLevels)
 		{
-			if (radLevel <= 0)
-				continue;
+			RadiationPerformance::Scope gather(RadiationPerformance::Phase::FootGather);
+			types.clear();
+			types.reserve(RadTypeClass::Array.size());
+			entries.clear();
+			entries.reserve(pCellExt->RadLevels.size());
 
-			const auto pRadExt = RadSiteExt::Fetch(pRadSite);
-			const auto pRadType = pRadExt->Type;
-
-			if (!pRadType->GetWarhead())
-				continue;
-
-			if (!RulesExt::Global()->UseGlobalRadApplicationDelay)
+			for (const auto& [pRadSite, radLevel] : pCellExt->RadLevels)
 			{
-				const int delay = pRadType->GetApplicationDelay();
-
-				if (delay == 0 || Unsorted::CurrentFrame % delay)
+				if (radLevel <= 0)
 					continue;
+
+				const auto pRadExt = RadSiteExt::Fetch(pRadSite);
+				const auto pRadType = pRadExt->Type;
+
+				if (!pRadType->GetWarhead())
+					continue;
+
+				if (!RulesExt::Global()->UseGlobalRadApplicationDelay)
+				{
+					const int delay = pRadType->GetApplicationDelay();
+
+					if (delay == 0 || Unsorted::CurrentFrame % delay)
+						continue;
+				}
+
+				auto const it = std::find(types.begin(), types.end(), pRadType);
+				size_t group = 0;
+
+				if (it == types.end())
+				{
+					group = types.size();
+					types.push_back(pRadType);
+				}
+				else
+				{
+					group = static_cast<size_t>(it - types.begin());
+				}
+
+				entries.push_back({ pRadSite, radLevel, group, entries.size() });
 			}
 
-			auto const it = std::find(types.begin(), types.end(), pRadType);
-			size_t group = 0;
+			std::sort(entries.begin(), entries.end(), [](RadiationCellTemp::Entry const& left, RadiationCellTemp::Entry const& right)
+				{
+					if (left.Group != right.Group)
+						return left.Group < right.Group;
 
-			if (it == types.end())
-			{
-				group = types.size();
-				types.push_back(pRadType);
-			}
-			else
-			{
-				group = static_cast<size_t>(it - types.begin());
-			}
+					if (left.Level != right.Level)
+						return left.Level > right.Level;
 
-			entries.push_back({ pRadSite, radLevel, group, entries.size() });
-		}
+					return left.Order < right.Order;
+				});
 
-		std::sort(entries.begin(), entries.end(), [](RadiationCellTemp::Entry const& left, RadiationCellTemp::Entry const& right)
-			{
-				if (left.Group != right.Group)
-					return left.Group < right.Group;
-
-				if (left.Level != right.Level)
-					return left.Level > right.Level;
-
-				return left.Order < right.Order;
-			});
-
+		} // gather/sort; damage is timed separately
 		for (size_t i = 0; i < entries.size(); )
 		{
 			const size_t group = entries[i].Group;
@@ -428,7 +444,10 @@ DEFINE_HOOK(0x65B843, RadSiteClass_AI_LevelDelay, 0x6)
 	if (pExt->LightDirty)
 	{
 		if (const auto pLight = pThis->LightSource)
+		{
+			RadiationPerformance::Scope light(RadiationPerformance::Phase::LightChange);
 			pLight->ChangeLevels(pThis->Intensity, pThis->Tint, false);
+		}
 
 		pExt->LightDirty = false;
 	}
@@ -463,6 +482,7 @@ DEFINE_HOOK_AGAIN(0x65BE01, RadSiteClass_UpdateLevel, 0x6)// RadSiteClass_Decrea
 DEFINE_HOOK_AGAIN(0x65BC6E, RadSiteClass_UpdateLevel, 0x6)// RadSiteClass_Deactivate_Decrease
 DEFINE_HOOK(0x65BAC1, RadSiteClass_UpdateLevel, 0x8)// RadSiteClass_Radiate_Increase
 {
+	RadiationPerformance::AddWork(RadiationPerformance::Work::CellCallbacks);
 	enum { SkipGameCode = 0x65BB11, SkipGameCode2 = 0x65BCBD, SkipGameCode3 = 0x65BE4C };
 
 	GET(RadSiteClass*, pThis, EDX);
@@ -485,6 +505,7 @@ DEFINE_HOOK(0x65BAC1, RadSiteClass_UpdateLevel, 0x8)// RadSiteClass_Radiate_Incr
 		if (const auto pCellExt = CellExt::TryFetch(MapClass::Instance.TryGetCellAt(*cell)))
 		{
 			auto& radLevels = pCellExt->RadLevels;
+			RadiationPerformance::AddWork(RadiationPerformance::Work::CellListItems,static_cast<unsigned>(radLevels.size()));
 
 			const auto it = std::find_if(radLevels.begin(), radLevels.end(), [pThis](CellExt::RadLevel const& item) { return item.Rad == pThis; });
 
@@ -524,4 +545,28 @@ DEFINE_HOOK(0x65BAC1, RadSiteClass_UpdateLevel, 0x8)// RadSiteClass_Radiate_Incr
 		return SkipGameCode2;
 	else
 		return SkipGameCode3;
+}
+
+namespace {
+// Native AI at 65B800 calls these two ordinary thiscall methods. Each
+// replaced E8 is five complete bytes; argument and return cleanup stay native.
+void __fastcall ProfileRadiationDecay(RadSiteClass* site,void*) {
+    RadiationPerformance::Scope scope(RadiationPerformance::Phase::Decay);
+    site->DecreaseRadiation();
+}
+void __fastcall ProfileRadiationLight(LightSourceClass* light,void*,int intensity,TintStruct tint,char mode) {
+    RadiationPerformance::Scope scope(RadiationPerformance::Phase::LightChange);
+    light->ChangeLevels(intensity,tint,mode);
+}
+bool PatchedCall(unsigned address,const void* target) {
+    const auto* code=reinterpret_cast<const unsigned char*>(address);
+    return code[0]==0xE8 && address+5+*reinterpret_cast<const int*>(code+1)==reinterpret_cast<unsigned>(target);
+}
+}
+// Original targets: 65B82F -> 65BD00 (RET); 65B8A4 -> 554AA0 (RET 14h).
+DEFINE_FUNCTION_JUMP(CALL,0x65B82F,ProfileRadiationDecay);
+DEFINE_FUNCTION_JUMP(CALL,0x65B8A4,ProfileRadiationLight);
+unsigned RadiationPerformance::NativeCoverage() {
+    return unsigned(PatchedCall(0x65B82F,reinterpret_cast<const void*>(ProfileRadiationDecay)))
+        | (unsigned(PatchedCall(0x65B8A4,reinterpret_cast<const void*>(ProfileRadiationLight)))<<1);
 }

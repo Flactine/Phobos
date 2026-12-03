@@ -304,15 +304,15 @@ bool UnitExt::SimpleDeployerAllowedToDeploy(UnitClass* pThis, bool defaultValue,
 	return true;
 }
 
-BuildingTypeClass* UnitExt::GetDeployBuildingType(UnitClass* pThis)
+// Shared by actual deployment and local previews at a future waypoint.
+// Query only: never move the unit or mutate its shared DeploysInto type.
+static BuildingTypeClass* ResolveDeployBuildingType(BuildingTypeClass* type, CellClass* cell)
 {
-	auto* type = pThis ? pThis->Type->DeploysInto : nullptr;
 	if (type)
 	{
 		auto* ext = BuildingTypeExt::Fetch(type);
 		if (ext->PlaceBuilding_Extra)
 		{
-			auto* cell = pThis->GetCell();
 			// Deployment has a fixed native facing. Resolve from that facing,
 			// not the changing vehicle facing while it turns to deploy.
 			const size_t direction = DirStruct(static_cast<DirType>(type->DeployFacing)).GetFacing<32>();
@@ -322,6 +322,21 @@ BuildingTypeClass* UnitExt::GetDeployBuildingType(UnitClass* pThis)
 		}
 	}
 	return type;
+}
+
+BuildingTypeClass* UnitExt::GetDeployBuildingType(UnitClass* pThis)
+{
+	return ResolveDeployBuildingType(pThis ? pThis->Type->DeploysInto : nullptr,
+		pThis ? pThis->GetCell() : nullptr);
+}
+
+// Borrowed engine pointers, stdcall, two pointer arguments (8 bytes on x86).
+// Missing/invalid locations retain the original type, as does a missing form.
+DEFINE_EXPORT(BuildingTypeClass*, Phobos_ResolveDeployBuildingType,
+	BuildingTypeClass* type, const CellStruct* location)
+{
+	auto* cell = location ? MapClass::Instance.TryGetCellAt(*location) : nullptr;
+	return cell ? ResolveDeployBuildingType(type, cell) : type;
 }
 
 // Checks if the selected deployment form fits. No DeploysInto returns the supplied default.

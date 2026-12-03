@@ -1927,6 +1927,33 @@ Mission TechnoExt::DriverKilledMission(TechnoClass* pThis, Mission mission)
 	return TechnoExt::DriverKilled(pThis) ? Mission::Harmless : mission;
 }
 
+WeaponTypeClass* TechnoExt::GetDeathWeaponReplacement() const
+{
+	return this->ReplacedDeathWeapon && (this->DeathWeaponPermanent || this->DeathWeaponTimer.InProgress())
+		? this->ReplacedDeathWeapon : nullptr;
+}
+
+void TechnoExt::ApplyDeathWeaponOwner(BulletClass* pBullet) const
+{
+	// Native initialization has completed. Do not change unrelated death bullets.
+	if (!this->GetDeathWeaponReplacement() || pBullet->WeaponType != this->ReplacedDeathWeapon)
+		return;
+
+	auto const pVictim = this->OwnerObject();
+	auto pHouse = pVictim->Owner;
+	auto pInvoker = pVictim;
+	if (this->DeathWeaponUseInvoker && this->DeathWeaponInvokerHouse)
+	{
+		pHouse = this->DeathWeaponInvokerHouse;
+		pInvoker = this->DeathWeaponInvoker;
+		// A missing or mind-controlled invoker must not override the captured house.
+		if (pInvoker && pInvoker->Owner != pHouse)
+			pInvoker = nullptr;
+	}
+	pBullet->Owner = pInvoker;
+	BulletExt::Fetch(pBullet)->FirerHouse = pHouse;
+}
+
 // =============================
 // load / save
 
@@ -1942,6 +1969,12 @@ void TechnoExt::Serialize(T& Stm)
 		.Process(this->AE)
 		.Process(this->AnimRefCount)
 		.Process(this->PassengerDeletionTimer)
+		.Process(this->ReplacedDeathWeapon)
+		.Process(this->DeathWeaponInvoker)
+		.Process(this->DeathWeaponInvokerHouse)
+		.Process(this->DeathWeaponUseInvoker)
+		.Process(this->DeathWeaponPermanent)
+		.Process(this->DeathWeaponTimer)
 		.Process(this->VoxelScale)
 		.Process(this->VoxelScaleTimer)
 		.Process(this->VoxelScaleFrom)
@@ -2046,6 +2079,7 @@ void TechnoExt::OnDetach(AbstractClass* pTarget, bool removed)
 void TechnoExt::OnDetach(TechnoClass* pTarget, bool removed)
 {
 	AnnounceInvalidPointer(this->ShiftApplier, pTarget);
+	AnnounceInvalidPointer(this->DeathWeaponInvoker, pTarget);
 	if (!removed)
 		return;
 	for (auto& pPayload : this->Footprint.CarrierPayloads)
@@ -2110,6 +2144,7 @@ void TechnoExt::OnDetach(TechnoClass* pTarget, bool removed)
 void TechnoExt::OnDetach(HouseClass* pTarget, bool removed)
 {
 	AnnounceInvalidPointer(this->ShiftApplierHouse, pTarget);
+	AnnounceInvalidPointer(this->DeathWeaponInvokerHouse, pTarget);
 }
 
 namespace

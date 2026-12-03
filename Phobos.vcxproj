@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup Label="Globals">
     <ProjectName>Phobos</ProjectName>
@@ -141,6 +141,9 @@
     <ClCompile Include="src\Ext\House\Hooks.AIAircraftDockGate.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.AIBuildingPlacementFailover.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.AIDualBuildingProduction.cpp" />
+    <ClCompile Include="src\Ext\House\Hooks.AIVirtualPrerequisites.cpp" />
+    <ClCompile Include="src\Misc\AIConstructionPlanner.cpp" />
+    <ClCompile Include="src\Misc\AITriggerConditions.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.AIPower.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.ForceEnemy.cpp" />
@@ -544,6 +547,9 @@
     <ClInclude Include="src\Interop\TechnoExt.h" />
     <ClInclude Include="src\Interop\ScenarioExt.h" />
     <ClInclude Include="src\Interop\FogOwner.h" />
+    <ClInclude Include="src\Interop\RadiationPerformanceABI.h" />
+    <ClInclude Include="src\Interop\AIRecruitIdentityABI.h" />
+    <ClInclude Include="src\Interop\RadiationPerformance.h" />
 		<ClInclude Include="src\Interop\Version.h" />
     <ClInclude Include="src\Interop\UIExt\UIExtApi.h" />
     <!-- src\Locomotion -->
@@ -628,6 +634,7 @@
     <ClInclude Include="src\Utilities\Anchor.h" />
     <ClInclude Include="src\Misc\BuildRange.h" />
     <ClInclude Include="src\Misc\SightEdges.h" />
+    <ClInclude Include="src\Misc\AITriggerConditions.h" />
     <ClInclude Include="src\Misc\SHPScale.h" />
     <ClInclude Include="src\Misc\PlaceBuildingIdentity.h" />
     <ClInclude Include="src\Utilities\AresFunctions.h" />
