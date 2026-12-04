@@ -43,6 +43,11 @@ void TeamExt::LoadFromStream(PhobosStreamReader& Stm)
 {
 	AbstractExt::LoadFromStream(Stm);
 	this->Serialize(Stm);
+	for (auto& area : this->StrayAreas)
+	{
+		area.Frame = -1;
+		area.Samples.clear();
+	}
 }
 
 void TeamExt::SaveToStream(PhobosStreamWriter& Stm)

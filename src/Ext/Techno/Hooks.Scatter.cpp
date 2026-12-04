@@ -2,15 +2,64 @@
 
 #include <TacticalClass.h>
 #include "LocomotionClass.h"
+#include <array>
+
+namespace
+{
+	// Scatter can process movement immediately and change the cell content list.
+	// Mirror CellClass::Incoming's snapshot, and invalidate deleted entries too.
+	class ScatterSnapshot final : public Detach::Listener<FootClass>
+	{
+	public:
+		explicit ScatterSnapshot(ObjectClass* pFirst)
+		{
+			for (auto pObject = pFirst; pObject; pObject = pObject->NextObject)
+			{
+				if (auto pFoot = abstract_cast<FootClass*, true>(pObject))
+				{
+					if (this->Count < this->Local.size())
+						this->Local[this->Count] = pFoot;
+					else
+						this->Overflow.push_back(pFoot);
+					++this->Count;
+				}
+			}
+		}
+
+		size_t size() const { return this->Count; }
+		FootClass*& operator[](size_t index)
+		{
+			return index < this->Local.size() ? this->Local[index] : this->Overflow[index - this->Local.size()];
+		}
+
+		void OnDetach(FootClass* pTarget, bool removed) override
+		{
+			if (removed)
+			{
+				for (size_t i = 0; i < this->Count; ++i)
+				{
+					if ((*this)[i] == pTarget)
+						(*this)[i] = nullptr;
+				}
+			}
+		}
+
+	private:
+		std::array<FootClass*, 8> Local {};
+		std::vector<FootClass*> Overflow;
+		size_t Count { 0 };
+	};
+}
 
 #pragma region EnhancedScatterContent
 
 template <bool checkParent>
 void TechnoExt::EnhancedScatterContent(CellClass* pCell, TechnoClass* pThis, const CoordStruct& coords, bool alt)
 {
-	for (auto pObject = (alt ? pCell->AltObject : pCell->FirstObject); pObject; pObject = pObject->NextObject)
+	ScatterSnapshot objects(alt ? pCell->AltObject : pCell->FirstObject);
+	for (size_t i = 0; i < objects.size(); ++i)
 	{
-		const auto pFoot = abstract_cast<FootClass*, true>(pObject);
+		const auto pFoot = objects[i];
 
 		if (!pFoot || pFoot == pThis || pFoot->IsTether || !pFoot->Owner->IsAlliedWith(pThis->Owner))
 			continue;
@@ -325,9 +374,10 @@ DEFINE_HOOK(0x75B885, WalkLocomotionClass_MovingProcess_ScatterForwardContent, 0
 
 void TechnoExt::ScatterPathCellContent(FootClass* pThis, CellClass* pCell)
 {
-	for (auto pObject = pCell->GetContent(); pObject; pObject = pObject->NextObject)
+	ScatterSnapshot objects(pCell->GetContent());
+	for (size_t i = 0; i < objects.size(); ++i)
 	{
-		const auto pFoot = abstract_cast<FootClass*, true>(pObject);
+		const auto pFoot = objects[i];
 
 		if (!pFoot || pFoot == pThis || pFoot->IsTether || !pFoot->Owner->IsAlliedWith(pThis->Owner))
 			continue;
@@ -620,6 +670,9 @@ DEFINE_HOOK(0x743E08, UnitClass_Scatter_EnhancedScatter, 0x7)
 
 	if (cell != CellStruct::Empty)
 	{
+		// Native 74404A queues Move before assigning the scatter destination.
+		pThis->QueueMission(Mission::Move, false);
+
 		if (pThis->CurrentMission == Mission::Area_Guard && pThis->ArchiveTarget == pThis->GetCell())
 			pThis->SetArchiveTarget(MapClass::Instance.GetCellAt(cell));
 		else

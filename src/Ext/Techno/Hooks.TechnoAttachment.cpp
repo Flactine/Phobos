@@ -1081,3 +1081,17 @@ DEFINE_HOOK(0x440951, BuildingClass_Unlimbo_AttachmentsFromUpgrade, 0x6)
 
 	return 0;
 }
+
+// TryAutoTargetObject chooses one occupant before checking its weapon verses.
+// Non-occupying attachments must not mask the real occupant (e.g. a ship).
+// This branch is after the shared lifetime guard and before owner selection.
+DEFINE_HOOK(0x6F8A76, TechnoClass_CellCandidate_NonOccupyingAttachment, 0x6)
+{
+    GET(TechnoClass*, candidate, EDI);
+    if (TechnoExt::DoesntOccupyCellAsChild(candidate))
+    {
+        R->EBP(0); // Native tentative-techno state must not retain this child.
+        return 0x6F8B3E; // Native NextObject iteration, not the false epilogue.
+    }
+    return 0;
+}

@@ -4,6 +4,7 @@
 #include <Misc/AIRetarget.h>
 #include <Misc/AITriggerScheduler.h>
 #include <Misc/AIGarrisonDefense.h>
+#include <Misc/AIMapAdaptation.h>
 #include <Interop/RadiationPerformance.h>
 
 #include <cmath>
@@ -108,6 +109,7 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 	AIRetarget::LoadRules(pINI);
 	AITriggerScheduler::LoadRules(pINI);
 	AIGarrisonDefense::LoadRules(pINI);
+	AIMapAdaptation::LoadRules(pINI);
 	AircraftLandingRulesLoaded();
 }
 

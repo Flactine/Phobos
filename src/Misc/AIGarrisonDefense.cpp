@@ -1,4 +1,5 @@
 #include "AIGarrisonDefense.h"
+#include "AIMapAdaptation.h"
 #include <BuildingClass.h>
 #include <FactoryClass.h>
 #include <InfantryClass.h>
@@ -27,7 +28,7 @@ namespace
     int MaxUnready = 1, Frame = -1, SummaryFrame = 0, HouseCursor = 0;
     DWORD ProjectCursor = 0, OrderCursor = 0;
     unsigned Details = 0;
-    struct Counters { unsigned long long Reviews=0, Stock=0, Reserved=0, Requested=0, Produced=0, Arrived=0, Released=0, Blocked=0, WorkTicks=0; } Counts;
+    struct Counters { unsigned long long Reviews=0, Stock=0, Reserved=0, Requested=0, Produced=0, Arrived=0, Released=0, Blocked=0, WorkTicks=0, TypeValues=0, BuildingValues=0, ZeroCoverage=0; } Counts;
     struct WorkTimer
     {
         LARGE_INTEGER Start{};
@@ -36,10 +37,14 @@ namespace
     };
     std::map<std::string, std::vector<std::string>> RawPlans, RawBindings;
     struct Entry { TechnoTypeClass* Type; int Count; };
-    struct Plan { std::string ID; int Role=0; std::vector<std::string> Houses; std::vector<Entry> Entries; int Total=0; };
+    struct Plan { std::string ID; unsigned Roles=0; std::vector<std::string> Houses; std::vector<Entry> Entries; int Total=0; };
     std::vector<Plan> Plans;
     std::unordered_map<BuildingTypeClass*, std::vector<int>> Bindings;
     std::unordered_map<BuildingTypeClass*, std::vector<int>> EffectiveBindings;
+    // Derived caches only; neither pointer keys nor frame-local values are saved.
+    std::unordered_map<HouseTypeClass*,std::unordered_map<BuildingTypeClass*,unsigned>> TypeRoles;
+    struct DefenseCache { int Frame=-1; HouseClass* Owner=nullptr; HouseTypeClass* Country=nullptr; BuildingTypeClass* Type=nullptr; unsigned Roles=0; int Occupants=-1; TechnoClass* Linked=nullptr; };
+    std::unordered_map<BuildingClass*,DefenseCache> DefenseRoles;
     struct Project
     {
         BuildingClass* Building=nullptr;
@@ -135,20 +140,27 @@ namespace
     {
         if(!Diagnostics || Details>=128)return; ++Details;
         const auto project=b?Projects.find(b->UniqueID):Projects.end();
-        Debug::Log("[AIGarrisonDefense] revision=1 phase=%s house=%d building=%s plan=%s unit=%s frame=%d pid=%lu tick=%lu\n",
+        Debug::Log("[AIGarrisonDefense] revision=2 phase=%s house=%d building=%s plan=%s unit=%s frame=%d pid=%lu tick=%lu\n",
             phase,b && b->Owner?b->Owner->ArrayIndex:-1,b?b->Type->ID:"none",project==Projects.end()?"none":project->second.PlanID.c_str(),type?type->ID:"none",Now(),GetCurrentProcessId(),GetTickCount());
     }
     void Compile()
     {
         if(!Dirty)return;
-        Plans.clear();Bindings.clear();EffectiveBindings.clear();
+        Plans.clear();Bindings.clear();EffectiveBindings.clear();TypeRoles.clear();DefenseRoles.clear();
         std::map<std::string,int> indices;
         for(const auto& [id,v]:RawPlans) {
             if(v.size()!=4)continue;
             Plan p;p.ID=id;p.Houses=SplitList(v[0]);
             const auto units=SplitList(v[2]), counts=SplitList(v[3]);
             bool valid=!units.empty() && units.size()==counts.size();
-            if(v[1]=="ANTIAIR")p.Role=0;else if(v[1]=="ANTIINFANTRY")p.Role=1;else if(v[1]=="ANTIARMOR")p.Role=2;else valid=false;
+            const auto roles=SplitList(v[1]);
+            if(roles.empty())valid=false;
+            for(const auto& role:roles) {
+                if(role=="ANTIAIR")p.Roles|=1u;
+                else if(role=="ANTIINFANTRY")p.Roles|=2u;
+                else if(role=="ANTIARMOR")p.Roles|=4u;
+                else valid=false;
+            }
             for(const auto& h:p.Houses)if(!HouseTypeClass::Find(h.c_str()))valid=false;
             for(size_t i=0;valid && i<units.size();++i) {
                 TechnoTypeClass* type=InfantryTypeClass::Find(units[i].c_str());
@@ -159,7 +171,12 @@ namespace
                 auto it=std::find_if(p.Entries.begin(),p.Entries.end(),[&](const auto& e){return e.Type==type;});
                 if(it==p.Entries.end())p.Entries.push_back({type,count});else it->Count+=count;
             }
-            if(!valid) {Debug::Log("[AIGarrisonDefense] revision=1 invalid-plan=%s reason=role-country-units-counts\n",id.c_str());continue;}
+            if(!valid) {Debug::Log("[AIGarrisonDefense] revision=2 invalid-plan=%s reason=role-country-units-counts\n",id.c_str());continue;}
+            if(Diagnostics && Details<128) {
+                ++Details;
+                Debug::Log("[AIGarrisonDefense] revision=2 phase=plan id=%s roles=%u members=%d frame=%d pid=%lu tick=%lu\n",
+                    id.c_str(),p.Roles,p.Total,Now(),GetCurrentProcessId(),GetTickCount());
+            }
             indices[id]=int(Plans.size());Plans.push_back(std::move(p));
         }
         for(const auto& [id,values]:RawBindings) {
@@ -167,12 +184,12 @@ namespace
             auto& dst=Bindings[type];
             for(const auto& name:values) {
                 const auto it=indices.find(name);
-                if(it==indices.end()) {Debug::Log("[AIGarrisonDefense] revision=1 building=%s missing-plan=%s\n",id.c_str(),name.c_str());continue;}
+                if(it==indices.end()) {Debug::Log("[AIGarrisonDefense] revision=2 building=%s missing-plan=%s\n",id.c_str(),name.c_str());continue;}
                 if(std::find(dst.begin(),dst.end(),it->second)==dst.end())dst.push_back(it->second);
             }
         }
         Dirty=false;
-        Debug::Log("[AIGarrisonDefense] revision=1 state=%s valid-plans=%u bindings=%u pid=%lu tick=%lu\n",
+        Debug::Log("[AIGarrisonDefense] revision=2 state=%s valid-plans=%u bindings=%u pid=%lu tick=%lu\n",
             Enabled?"ready-native-production-and-entry":"disabled",unsigned(Plans.size()),unsigned(Bindings.size()),GetCurrentProcessId(),GetTickCount());
     }
     void Restore()
@@ -231,6 +248,23 @@ namespace
     {
         for(const auto& e:p.Entries)if(Actual(b,e.Type)<e.Count)return false;return true;
     }
+    unsigned CompletedRoles(BuildingClass* b)
+    {
+        if(!Ready(b))return 0;
+        auto& cached=DefenseRoles[b];
+        if(cached.Frame==Now() && cached.Owner==b->Owner && cached.Country==b->Owner->Type && cached.Type==b->Type
+            && cached.Occupants==b->Occupants.Count && cached.Linked==b->BunkerLinkedItem)return cached.Roles;
+        unsigned roles=0;
+        const auto it=Projects.find(b->UniqueID);
+        const Plan* chosen=it==Projects.end() || it->second.Owner!=b->Owner?nullptr:Find(it->second.PlanID);
+        if(chosen && Allowed(*chosen,b->Owner,b->Type) && Complete(b,*chosen))roles=chosen->Roles;
+        else for(int index:Options(b->Type)) {
+            const auto& p=Plans[index];
+            if(Allowed(p,b->Owner,b->Type) && Complete(b,p)) {roles=p.Roles;break;}
+        }
+        cached={Now(),b->Owner,b->Owner->Type,b->Type,roles,b->Occupants.Count,b->BunkerLinkedItem};
+        return roles;
+    }
     int Assigned(BuildingClass* b,TechnoTypeClass* t=nullptr)
     {
         int n=0;
@@ -266,7 +300,7 @@ namespace
     bool Idle(FootClass* u,HouseClass* h)
     {
         if(!Living(u) || u->Owner!=h || u->InLimbo || u->Team || u->Target || u->Destination || u->BunkerLinkedItem || u->Transporter
-            || u->ShouldEnterAbsorber || u->ShouldEnterOccupiable || u->ShouldGarrisonStructure || OrderIndex.contains(u))return false;
+            || u->ShouldEnterAbsorber || u->ShouldEnterOccupiable || u->ShouldGarrisonStructure || OrderIndex.contains(u) || AIMapAdaptation::RepairReserved(u))return false;
         const auto mission=u->CurrentMission;
         return (mission==Mission::Guard || mission==Mission::Area_Guard || mission==Mission::Sleep || mission==Mission::Stop)
             && u->QueuedMission==Mission::None && u->CanBeRecruited(h);
@@ -301,8 +335,8 @@ namespace
         // One owned-building pass per review, not one world scan per plan.
         for(auto* b:h->Buildings) {
             if(!Ready(b) || !Managed(b->Type))continue;
-            auto it=Projects.find(b->UniqueID);
-            if(it!=Projects.end())if(const auto* p=Find(it->second.PlanID);p && Complete(b,*p))++coverage[p->Role];
+            const unsigned roles=CompletedRoles(b);
+            for(int role=0;role<3;++role)if(roles&(1u<<role))++coverage[role];
         }
         int accepted=0;
         for(auto* b:h->Buildings) {
@@ -320,8 +354,11 @@ namespace
                     // Preserve already complete lawful rosters regardless of threats.
                     if(Complete(b,p)) {chosen=&p;break;}
                     if(!Obtainable(p,h))continue;
-                    const double base=std::isfinite(forecast[p.Role])?std::max(0.0,forecast[p.Role]):0.0;
-                    const double score=(1.0+base+(Now()-state.LastThreat[p.Role]<1800?1.0:0.0))/(1+coverage[p.Role]);
+                    double score=0.0;
+                    for(int role=0;role<3;++role)if(p.Roles&(1u<<role)) {
+                        const double base=std::isfinite(forecast[role])?std::max(0.0,forecast[role]):0.0;
+                        score+=(1.0+base+(Now()-state.LastThreat[role]<1800?1.0:0.0))/(1+coverage[role]);
+                    }
                     if(score>best) {best=score;chosen=&p;}
                 }
                 if(!chosen)continue;
@@ -439,13 +476,39 @@ void AIGarrisonDefense::Tick()
     if(Diagnostics && Now()-SummaryFrame>=300) {
         SummaryFrame=Now();
         LARGE_INTEGER frequency;QueryPerformanceFrequency(&frequency);
-        Debug::Log("[AIGarrisonDefense] revision=1 phase=summary frame=%d projects=%u orders=%u pending=%u reviews=%llu stock-checks=%llu reserved=%llu production-requests=%llu production-accepted=%llu arrived=%llu released=%llu blocked=%llu work-us=%.1f pid=%lu tick=%lu\n",
-            Now(),unsigned(Projects.size()),unsigned(Orders.size()),unsigned(Production.size()),Counts.Reviews,Counts.Stock,Counts.Reserved,Counts.Requested,Counts.Produced,Counts.Arrived,Counts.Released,Counts.Blocked,Counts.WorkTicks*1000000.0/frequency.QuadPart,GetCurrentProcessId(),GetTickCount());
+        Debug::Log("[AIGarrisonDefense] revision=2 phase=summary frame=%d projects=%u orders=%u pending=%u reviews=%llu stock-checks=%llu reserved=%llu production-requests=%llu production-accepted=%llu arrived=%llu released=%llu blocked=%llu type-values=%llu building-values=%llu zero-coverage=%llu work-us=%.1f pid=%lu tick=%lu\n",
+            Now(),unsigned(Projects.size()),unsigned(Orders.size()),unsigned(Production.size()),Counts.Reviews,Counts.Stock,Counts.Reserved,Counts.Requested,Counts.Produced,Counts.Arrived,Counts.Released,Counts.Blocked,Counts.TypeValues,Counts.BuildingValues,Counts.ZeroCoverage,Counts.WorkTicks*1000000.0/frequency.QuadPart,GetCurrentProcessId(),GetTickCount());
     }
 }
 bool AIGarrisonDefense::Reserved(FootClass* unit)
 {
     if(!Enabled)return false;Restore();return OrderIndex.contains(unit);
+}
+bool AIGarrisonDefense::UsesPlanValues(HouseClass* house,BuildingTypeClass* type)
+{
+    // Native loading can query defense before all occupant/owner pointers are
+    // swizzled. Do not compile or inspect those records until normal Tick.
+    if(!Enabled || Restoring || !house || !house->Type || !type || !Active(house))return false;
+    Compile();return Managed(type);
+}
+bool AIGarrisonDefense::DefenseTypeValue(HouseClass* house,BuildingTypeClass* type,int role,int& value)
+{
+    if(!UsesPlanValues(house,type))return false;
+    auto& byType=TypeRoles[house->Type];
+    auto it=byType.find(type);
+    if(it==byType.end()) {
+        unsigned roles=0;
+        for(int index:Options(type))if(Allowed(Plans[index],house,type))roles|=Plans[index].Roles;
+        it=byType.emplace(type,roles).first;
+    }
+    value=(it->second&(1u<<role))?1:0;++Counts.TypeValues;
+    return true;
+}
+bool AIGarrisonDefense::DefenseValue(BuildingClass* building,int role,int& value)
+{
+    if(!building || !UsesPlanValues(building->Owner,building->Type))return false;
+    value=(CompletedRoles(building)&(1u<<role))?1:0;++Counts.BuildingValues;
+    return true;
 }
 bool AIGarrisonDefense::CanStartBuilding(HouseClass* h,BuildingTypeClass* type)
 {
@@ -534,27 +597,36 @@ void AIGarrisonDefense::LoadRules(CCINIClass* ini)
     if(ini->Exists("AI","AI.GarrisonDefense.Diagnostics"))Diagnostics=ini->ReadBool("AI","AI.GarrisonDefense.Diagnostics",Diagnostics);
     if(ini->Exists("AI","AI.GarrisonDefense.MaxUnready"))MaxUnready=std::max(0,ini->ReadInteger("AI","AI.GarrisonDefense.MaxUnready",MaxUnready));
     std::set<std::string> referenced;
+    std::map<std::string, const char*> sections;
     for(auto* s=ini->Sections.First();s && s->IsValid();s=s->Next()) {
-        if(!s->Name || !ini->Exists(s->Name,"AI.GarrisonDefense.Plans"))continue;
+        if(!s->Name)continue;
+        sections[Key(s->Name)]=s->Name;
+        if(!ini->Exists(s->Name,"AI.GarrisonDefense.Plans"))continue;
         char text[4096]{};ini->ReadString(s->Name,"AI.GarrisonDefense.Plans","",text,sizeof(text));
         RawBindings[Key(s->Name)]=SplitList(Key(text));
     }
     for(const auto& [id,names]:RawBindings)for(const auto& name:names)referenced.insert(name);
     constexpr const char* keys[]{"Houses","Role","Units","Counts"};
     for(const auto& name:referenced) {
+        // Internal IDs are folded; the native INI section CRC preserves case.
+        const auto found=sections.find(name);
+        if(found==sections.end())continue;
+        const auto section=found->second;
         for(int i=0;i<4;++i) {
-            if(!ini->Exists(name.c_str(),keys[i]))continue;
+            if(!ini->Exists(section,keys[i]))continue;
             auto& v=RawPlans[name];v.resize(4);char text[4096]{};
-            ini->ReadString(name.c_str(),keys[i],"",text,sizeof(text));v[i]=Key(text);
+            ini->ReadString(section,keys[i],"",text,sizeof(text));v[i]=Key(text);
         }
     }
     Dirty=true;
-    Debug::Log("[AIGarrisonDefense] revision=1 state=%s bindings=%u plans=%u max-unready=%d diagnostics=%d stock-budget=64 order-budget=8 pid=%lu tick=%lu\n",
+    Debug::Log("[AIGarrisonDefense] revision=2 state=%s bindings=%u plans=%u max-unready=%d diagnostics=%d stock-budget=64 order-budget=8 pid=%lu tick=%lu\n",
         Enabled?"pending-type-compilation":"disabled",unsigned(RawBindings.size()),unsigned(RawPlans.size()),MaxUnready,Diagnostics,GetCurrentProcessId(),GetTickCount());
 }
 void AIGarrisonDefense::PointerGotInvalid(void* ptr,bool removed)
 {
     if(!removed || (!Enabled && !Restoring))return;
+    DefenseRoles.erase(static_cast<BuildingClass*>(ptr));
+    std::erase_if(DefenseRoles,[&](const auto& item){return item.second.Owner==ptr || item.second.Type==ptr || item.second.Country==ptr;});
     if(CommandUnit==ptr)CommandUnit=nullptr;
     for(const auto& [id,p]:Projects)if(p.Building==ptr || p.Owner==ptr)Waiting.erase(id);
     std::erase_if(Projects,[&](const auto& x){return x.second.Building==ptr || x.second.Owner==ptr;});
@@ -572,7 +644,7 @@ void AIGarrisonDefense::PointerGotInvalid(void* ptr,bool removed)
 void AIGarrisonDefense::Clear()
 {
     Enabled=Diagnostics=Restoring=false;Dirty=true;MaxUnready=1;Frame=-1;SummaryFrame=HouseCursor=0;ProjectCursor=OrderCursor=0;Details=0;Counts={};CommandUnit=nullptr;Admissions.clear();
-    RawPlans.clear();RawBindings.clear();Plans.clear();Bindings.clear();EffectiveBindings.clear();Projects.clear();Waiting.clear();Orders.clear();OrderIndex.clear();Production.clear();Houses.clear();
+    RawPlans.clear();RawBindings.clear();Plans.clear();Bindings.clear();EffectiveBindings.clear();TypeRoles.clear();DefenseRoles.clear();Projects.clear();Waiting.clear();Orders.clear();OrderIndex.clear();Production.clear();Houses.clear();
     LoadedProjects.clear();LoadedOrders.clear();LoadedProduction.clear();LoadedHouses.clear();
 }
 bool AIGarrisonDefense::SaveGlobals(PhobosStreamWriter& stream)
@@ -596,5 +668,56 @@ bool AIGarrisonDefense::LoadGlobals(PhobosStreamReader& stream)
 // restores EDI/ESI/EBP/EBX, discards 8 locals and RET 0Ch. No ownership mutation.
 DEFINE_HOOK(0x6EA61D, TeamClass_CanAdd_GarrisonReservation, 0x6)
 {
-    return AIGarrisonDefense::Reserved(R->ESI<FootClass*>())?0x6EA856:0;
+    return (AIGarrisonDefense::Reserved(R->ESI<FootClass*>()) || AIMapAdaptation::RepairReserved(R->ESI<FootClass*>()))?0x6EA856:0;
+}
+
+// Pure Building::Anti_* getters: ECX=this, complete MOV EAX,[ECX+520h].
+// A managed result resumes the native plain RET, with the entry ESP intact.
+DEFINE_HOOK_AGAIN(0x459880, BuildingClass_DefenseValue_GarrisonPlan, 0x6)
+DEFINE_HOOK_AGAIN(0x459890, BuildingClass_DefenseValue_GarrisonPlan, 0x6)
+DEFINE_HOOK(0x459870, BuildingClass_DefenseValue_GarrisonPlan, 0x6)
+{
+    int value=0;
+    const int role=R->Origin()==0x459870?0:(R->Origin()==0x459880?2:1);
+    if(!AIGarrisonDefense::DefenseValue(R->ECX<BuildingClass*>(),role,value))return 0;
+    R->EAX(value);return R->Origin()+0xC;
+}
+
+// Candidate filters retain native country/tech gates before this load and
+// the existing virtual prerequisite wrapper after the native TEST/JLE.
+// EDI=House, ESI=BuildingType; only the loaded EAX value is substituted.
+DEFINE_HOOK_AGAIN(0x507E26, HouseClass_DefenseCandidate_GarrisonPlan, 0x6)
+DEFINE_HOOK_AGAIN(0x508016, HouseClass_DefenseCandidate_GarrisonPlan, 0x6)
+DEFINE_HOOK(0x507C36, HouseClass_DefenseCandidate_GarrisonPlan, 0x6)
+{
+    int value=0;
+    const int role=R->Origin()==0x507C36?0:(R->Origin()==0x507E26?2:1);
+    if(!AIGarrisonDefense::DefenseTypeValue(R->EDI<HouseClass*>(),R->ESI<BuildingTypeClass*>(),role,value))return 0;
+    R->EAX(value);return R->Origin()+0x6;
+}
+
+// All three native weight loads converge here. EBP=House, EAX=type,
+// EBX=category (air/armor/infantry), EDI=weight. Replay the seven-byte
+// MOV [ESP+A4h],EAX so the native distribution still owns selection/RNG.
+DEFINE_HOOK(0x5076EF, HouseClass_DefenseWeight_GarrisonPlan, 0x7)
+{
+    int value=0;
+    const int category=R->EBX<int>();
+    const int role=category==2?1:(category==1?2:0);
+    if(AIGarrisonDefense::DefenseTypeValue(R->EBP<HouseClass*>(),R->EAX<BuildingTypeClass*>(),role,value))R->EDI(value);
+    return 0;
+}
+
+// Native Calculate_Defense_Values clamps zero to one. Managed zero channels
+// must contribute nothing instead. At entry ECX=House, [ESP+4]=Building,
+// [ESP+8]=value, four stack arguments. Skip the six-byte unexecuted prologue
+// and resume its RET 10h directly; ordinary callers replay the native prologue.
+DEFINE_HOOK(0x506D50, HouseClass_ZeroDefenseCoverage_GarrisonPlan, 0x6)
+{
+    const auto building=R->Stack<BuildingClass*>(0x4);
+    if(R->Stack<int>(0x8)<=0 && building
+        && AIGarrisonDefense::UsesPlanValues(R->ECX<HouseClass*>(),building->Type)) {
+        ++Counts.ZeroCoverage;return 0x506EE3;
+    }
+    return 0;
 }

@@ -4,6 +4,8 @@
 #include <Ext/BuildingType/Body.h>
 #include <Ext/WeaponType/Body.h>
 
+void AircraftLandingObserve(AircraftClass*,bool);
+
 AircraftExt::ExtContainer AircraftExt::ExtMap;
 
 void AircraftExt::FireWeapon(AircraftClass* pThis, AbstractClass* pTarget)
@@ -266,6 +268,7 @@ DEFINE_HOOK_AGAIN(0x41426D, AircraftClass_DTOR, 0x9)
 DEFINE_HOOK(0x4141FA, AircraftClass_DTOR, 0x9)
 {
 	GET(AircraftClass*, pItem, EDI);
+	AircraftLandingObserve(pItem,true);
 
 	AircraftExt::ExtMap.Remove(pItem);
 

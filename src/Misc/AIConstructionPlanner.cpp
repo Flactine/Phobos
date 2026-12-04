@@ -1,4 +1,5 @@
 #include "AIConstructionPlanner.h"
+#include "AIMapAdaptation.h"
 #include <Ext/House/Body.h>
 #include <Ext/Rules/Body.h>
 #include <Ext/BuildingType/Body.h>
@@ -20,6 +21,7 @@ namespace {
 constexpr int MaxPassChecks=1024;
 constexpr int RadiusLimit=32;
 unsigned Reports=0;
+bool ReservingSpace=false;
 void Trace(HouseClass* house,BuildingTypeClass* type,const char* phase,CellStruct cell=CellStruct::Empty,int detail=0) {
     if(Reports>=192)return;++Reports;
     Debug::Log("[AIPlanner] revision=1 phase=%s house=%d type=%s cell=%d,%d detail=%d frame=%d pid=%lu tick=%lu\n",
@@ -32,6 +34,7 @@ void SyncSpace(HouseClass* house) {
     ext->AIConstructionBuildingCount=house->Buildings.Count;
     ext->AIConstructionBoundaryCount=house->Base.Cells_24.Count;ext->AIConstructionCenter=house->Base.Center;
     ext->AIConstructionDeferred.clear();ext->AIConstructionSearches.clear();
+    AIMapAdaptation::ResetSites(house);
     ext->AIConstructionReviewFrame=0;
 }
 bool Special(BuildingTypeClass* type) {
@@ -132,6 +135,7 @@ bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spaci
     if(!target || target->MapCoords!=at)return false;
     const int w=type->GetFoundationWidth(),h=type->GetFoundationHeight(false);
     if(w<=0 || h<=0)return false;
+    if(!AIMapAdaptation::AllowsSite(house,type,at,ReservingSpace))return false;
     RectangleStruct rectangle{at.X-spacing,at.Y-spacing,w+2*spacing,h+2*spacing};
     using Area=bool(__thiscall*)(MapClass*,RectangleStruct*,int);
     using Proximity=bool(__thiscall*)(HouseClass*,BuildingTypeClass*,CellStruct*);
@@ -206,6 +210,7 @@ bool AIConstructionPlanner::PrerequisitesReady(HouseClass* house,BuildingTypeCla
     return !Enabled(house) || (type && Facts(house).Prerequisites(house,type));
 }
 bool AIConstructionPlanner::Deferred(HouseClass* house,int type) {
+    if(AIMapAdaptation::PaidDeferred(house,type))return true;
     SyncSpace(house);
     const auto& delays=HouseExt::Fetch(house)->AIConstructionDeferred;
     for(const auto& entry:delays)if(entry.first==type && entry.second>Unsorted::CurrentFrame)return true;
@@ -213,6 +218,7 @@ bool AIConstructionPlanner::Deferred(HouseClass* house,int type) {
 }
 void AIConstructionPlanner::Defer(HouseClass* house,int type,const char* reason,CellStruct retry) {
     if(!Enabled(house) || type<0 || type>=BuildingTypeClass::Array.Count)return;
+    if(strstr(reason,"layout") || strstr(reason,"placement-timeout"))AIMapAdaptation::NoteSpacePressure(house);
     SyncSpace(house);
     auto& entries=HouseExt::Fetch(house)->AIConstructionDeferred;
     for(auto& search:HouseExt::Fetch(house)->AIConstructionSearches)
@@ -298,10 +304,35 @@ BaseNodeClass* AIConstructionPlanner::Select(HouseClass* house,bool(*eligible)(H
         choices.emplace_back(facts.Priority(house,type),i);
     }
     std::stable_sort(choices.begin(),choices.end(),[](const auto& a,const auto& b){return a.first>b.first;});
+    const auto protectBasics=[&]() {
+        if(AIMapAdaptation::ReserveSpace(house)) {
+            // Protect one future regular power plant and refinery footprint.
+            // Reuse the same resumable native-eligibility search and frame budget.
+            for(int role=0;role<2;++role) {
+                BuildingTypeClass* reserve=nullptr;
+                for(const auto& n:nodes) {
+                    if(n.BuildingTypeIndex<0 || n.BuildingTypeIndex>=BuildingTypeClass::Array.Count)continue;
+                    auto* candidate=BuildingTypeClass::Array[n.BuildingTypeIndex];
+                    if(Special(candidate) || !(role?Member(candidate,RulesClass::Instance->BuildRefinery):candidate->PowerBonus>0)
+                        || !facts.Prerequisites(house,candidate) || !candidate->FindFactory(true,true,true,house))continue;
+                    reserve=candidate;break;
+                }
+                if(!reserve || AIMapAdaptation::HasSite(house,reserve))continue;
+                CellStruct at;ReservingSpace=true;const auto status=FindSite(house,reserve,at);ReservingSpace=false;
+                if(status==SiteResult::Pending)return false;
+                if(status==SiteResult::Found) {AIMapAdaptation::ReserveSite(house,reserve,at);Trace(house,reserve,"essential-space-reserved",at,role);}
+            }
+        }
+        return true;
+    };
     for(const auto& [priority,index]:choices) {
         auto& node=nodes.Items[index];
-        if(node.BuildingTypeIndex<0)return &node;
+        if(node.BuildingTypeIndex<0) {if(!protectBasics())return nullptr;return &node;}
         auto* type=BuildingTypeClass::Array.Items[node.BuildingTypeIndex];
+        const auto* rules=RulesClass::Instance;
+        const bool essential=type->PowerBonus>0 || Member(type,rules->BuildRefinery)
+            || Member(type,rules->BuildBarracks) || Member(type,rules->BuildWeapons);
+        if(!essential && !protectBasics())return nullptr;
         if(Special(type)){Trace(house,type,"native-special-demand",node.MapCoords,priority);return &node;}
         if(node.MapCoords!=CellStruct::Empty && Candidate(house,type,node.MapCoords,Spacing(type,Stages()-1)))return &node;
         CellStruct site;
@@ -318,6 +349,15 @@ void AIConstructionPlanner::ReportConfig() {
     Debug::Log("[AIPlanner] revision=1 state=%s auto-plan-only=1 compact=%d budget=%d retry=%d sell-for-space=0 frame=%d pid=%lu tick=%lu\n",
         rules->AIBuildingPlanner?"ready":"disabled",int(rules->AIBuildingPlannerCompact.Get()),
         rules->AIBuildingPlannerSearchBudget.Get(),rules->AIBuildingPlannerRetryDelay.Get(),Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
+}
+
+// Pointer-only companion callback: an unpaid/paid Core may search without
+// entering native KickOutUnit. Preserve its demand and share planner cooldown.
+DEFINE_EXPORT(void,Phobos_DeferAIPlacement,HouseClass* house,int type)
+{
+    if(!AIConstructionPlanner::Enabled(house) || type<0 || type>=BuildingTypeClass::Array.Count)return;
+    AIMapAdaptation::DeferPaid(house,type);
+    AIConstructionPlanner::Defer(house,type,"core-placement-timeout");
 }
 
 namespace {

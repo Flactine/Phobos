@@ -15,6 +15,7 @@
 #include <Ext/TerrainType/Body.h>
 #include <Ext/Scenario/Body.h>
 #include <Ext/Unit/Body.h>
+#include <Ext/Team/Body.h>
 #include <Utilities/AresHelper.h>
 #include <Utilities/Helpers.Alex.h>
 #include <Helpers/Macro.h>
@@ -2030,60 +2031,140 @@ DEFINE_HOOK(0x425174, AnimClass_PointerExpired_KeepAnimOnLimbo, 0x6)
 
 #pragma region ExtendedStray
 
-bool IsCloseToCenter(TechnoClass* pMember, CellClass* pCenterCell, int stray)
+namespace
 {
-	// Vanilla check
-	if (pMember->DistanceFrom3D(pCenterCell) <= stray)
-		return true;
+	constexpr int MaxExtendedStrayRadius = 12 * Unsorted::LeptonsPerCell;
 
-	auto GetOccupiedCount = [](TechnoClass* pTechno) -> int
+	void CollectStrayOccupancy(TeamExt::StrayAreaCache& area, CellClass* pCenter, int radius)
+	{
+		area.Radius = radius;
+		area.Samples.clear();
+		const double radiusSquared = double(radius) * radius;
+		const auto add = [&](double distanceSquared, int slots)
 		{
-			switch (pTechno->WhatAmI())
-			{
-			case AbstractType::Building:
-			{
-				auto pBuildingType = ((BuildingClass*)pTechno)->Type;
-				if (BuildingTypeExt::Fetch(pBuildingType)->IsPassable)
-					return 0;
-
-				int cellCount = 0;
-				for (auto pFoundation = pBuildingType->GetFoundationData(false); *pFoundation != CellStruct { 0x7FFF, 0x7FFF }; ++pFoundation)
-					cellCount += 3;
-				return cellCount;
-			}
-			case AbstractType::Unit:
-			case AbstractType::Aircraft:
-				return 3;
-			case AbstractType::Infantry:
-				return 1;
-			default:
-				return 3;
-			}
+			if (distanceSquared <= radiusSquared)
+				area.Samples.push_back({ distanceSquared, slots });
 		};
 
-	auto isAreaFull = [&](int stray) -> bool
+		for (CellSpreadEnumerator it((radius + 255) / 256); it; ++it)
 		{
-			// 距离中心的可用距离
-			double distInCell = (double)stray / 256;
+			const auto pCell = MapClass::Instance.TryGetCellAt(pCenter->MapCoords + *it);
+			if (!pCell)
+				continue;
 
-			// 大概估计有多少个格子可用, 对角线长为2倍stray的正方形
-			int inRangeCellCount = (int)(distInCell * distInCell * 2);
+			// The footprint owner grid includes hull cells without a cell object.
+			// Use the same bridge layer as GetContent(), never the global unit list.
+			if (Footprint::OwnerAt(pCell, pCell->ContainsBridge()))
+			{
+				add(pCell->GetCenterCoords().DistanceFromSquared(area.Origin), 3);
+				continue;
+			}
 
-			// 大概估计有多少个位置被占用, 一个格子按3个位置算 , 步兵站1个, 载具占3个
-			int inRangeTechnoCount = 0;
-			auto crd = pCenterCell->GetCoords();
-			for (auto const pTarget : Helpers::Alex::getCellSpreadItems(crd, distInCell))
-				inRangeTechnoCount += GetOccupiedCount(pTarget);
+			const auto cellSampleStart = area.Samples.size();
+			int infantrySlots = 0;
+			for (auto pObject = pCell->GetContent(); pObject; pObject = pObject->NextObject)
+			{
+				const auto pTechno = abstract_cast<TechnoClass*>(pObject);
+				if (!pTechno)
+					continue;
 
-			return inRangeTechnoCount >= inRangeCellCount * 3;
-		};
+				if (pTechno->WhatAmI() == AbstractType::Building)
+				{
+					const auto pType = static_cast<BuildingClass*>(pTechno)->Type;
+					if (!pType->InvisibleInGame && !BuildingTypeExt::Fetch(pType)->IsPassable)
+					{
+						// Only this foundation cell contributes, not the whole building.
+						const double distanceSquared = pCell->GetCenterCoords().DistanceFromSquared(area.Origin);
+						if (distanceSquared <= radiusSquared)
+						{
+							area.Samples.resize(cellSampleStart);
+							add(distanceSquared, 3);
+							break;
+						}
+					}
+				}
+				else if (pTechno->WhatAmI() == AbstractType::Infantry)
+				{
+					if (infantrySlots < 3 && pTechno->Location.DistanceFromSquared(area.Origin) <= radiusSquared)
+					{
+						add(pTechno->Location.DistanceFromSquared(area.Origin), 1);
+						++infantrySlots;
+					}
+				}
+				else
+				{
+					const double distanceSquared = pTechno->Location.DistanceFromSquared(area.Origin);
+					if (distanceSquared <= radiusSquared)
+					{
+						area.Samples.resize(cellSampleStart);
+						add(distanceSquared, 3);
+						break;
+					}
+				}
+			}
+		}
 
-	// 看stray范围是否塞满
-	if (!isAreaFull(stray))
-		return false;
+		std::sort(area.Samples.begin(), area.Samples.end(), [](const auto& left, const auto& right)
+		{
+			return left.DistanceSquared < right.DistanceSquared;
+		});
+		int slots = 0;
+		for (auto& sample : area.Samples)
+		{
+			slots += sample.Slots;
+			sample.Slots = slots;
+		}
+	}
 
-	// 看当前位置到中心位置距离是否塞满
-	return isAreaFull(pMember->DistanceFrom(pCenterCell));
+	bool StrayAreaFull(const TeamExt::StrayAreaCache& area, int radius)
+	{
+		const double radiusSquared = double(radius) * radius;
+		const auto end = std::upper_bound(area.Samples.begin(), area.Samples.end(), radiusSquared,
+			[](double distance, const auto& sample) { return distance < sample.DistanceSquared; });
+		const int slots = end == area.Samples.begin() ? 0 : std::prev(end)->Slots;
+		// Keep the existing density threshold. This is not a reachability test.
+		const double cells = double(radius) / Unsorted::LeptonsPerCell;
+		return slots >= std::max(1, int(cells * cells * 2)) * 3;
+	}
+
+	bool IsCloseToCenter(TeamClass* pTeam, FootClass* pMember, CellClass* pCenter, int stray, int cacheIndex)
+	{
+		if (!pCenter)
+			return false;
+
+		const int distance = pMember->DistanceFrom3D(pCenter);
+		if (distance <= stray)
+			return true;
+
+		// Distant stragglers retain vanilla handling. Never expand a scan across
+		// the map just because a member has become separated from its team.
+		if (stray <= 0 || distance > MaxExtendedStrayRadius || stray > MaxExtendedStrayRadius)
+			return false;
+
+		const auto pExt = TeamExt::TryFetch(pTeam);
+		if (!pExt)
+			return false;
+
+		auto& area = pExt->StrayAreas[cacheIndex];
+		const auto origin = pCenter->GetCoords();
+		if (area.Frame != Unsorted::CurrentFrame || area.Center != pCenter->MapCoords || area.Origin != origin)
+		{
+			area.Frame = Unsorted::CurrentFrame;
+			area.Center = pCenter->MapCoords;
+			area.Origin = origin;
+			area.Radius = -1;
+		}
+
+		// Each center has at most a small base scan and one bounded expansion
+		// per frame, shared by all members. Queries use prefix counts thereafter.
+		if (area.Radius < stray)
+			CollectStrayOccupancy(area, pCenter, area.Radius < 0 ? stray : MaxExtendedStrayRadius);
+		if (!StrayAreaFull(area, stray))
+			return false;
+		if (area.Radius < distance)
+			CollectStrayOccupancy(area, pCenter, MaxExtendedStrayRadius);
+		return StrayAreaFull(area, distance);
+	}
 }
 
 DEFINE_HOOK(0x6EB680, TeamClass_ProcessAttack_Check, 0x5)
@@ -2097,7 +2178,7 @@ DEFINE_HOOK(0x6EB680, TeamClass_ProcessAttack_Check, 0x5)
 	GET(TeamClass*, pThis, EBP);
 	GET(int, stray, EDI);
 
-	return IsCloseToCenter(pMember, pThis->SpawnCell, stray) ? CloseToCenter : R->Origin() + 0xF;
+	return IsCloseToCenter(pThis, pMember, pThis->SpawnCell, stray, 0) ? CloseToCenter : R->Origin() + 0xF;
 }
 
 DEFINE_HOOK(0x6EBB86, TeamClass_ProcessMove_Check, 0x6)
@@ -2111,21 +2192,29 @@ DEFINE_HOOK(0x6EBB86, TeamClass_ProcessMove_Check, 0x6)
 	GET(TeamClass*, pThis, EBP);
 	GET(int, stray, EDI);
 
-	return IsCloseToCenter(pMember, pThis->SpawnCell, stray) ? CloseToCenter : R->Origin() + 0x13;
+	return IsCloseToCenter(pThis, pMember, pThis->SpawnCell, stray, 0) ? CloseToCenter : R->Origin() + 0x13;
 }
 
-DEFINE_HOOK(0x6EBF2F, TeamClass_ProcessMove_AllMemberArrived, 0x6)
+// Coordinate_Move: replace only the member-to-target distance comparison.
+// ESI=member, EBP=team, EAX=native distance, [ESP+14h]=native stray (air bonus
+// already applied). Replayed MOVs store the accepted distance and load ECX.
+// All subsequent height/landing/navigation checks and the final accumulated
+// finished flag at 6EBF2F remain native.
+DEFINE_HOOK(0x6EBCCE, TeamClass_ProcessMove_ExtendedDistance, 0x8)
 {
 	if (!RulesExt::Global()->ExtendedStray)
 		return 0;
 
-	enum { Arrived = 0x6EBF37, NotArrived = 0x6EBF45 };
-
 	GET(TeamClass*, pThis, EBP);
-	ScriptActionNode buffer;
-	auto currentAction = pThis->CurrentScript->GetCurrentAction(&buffer)->Action;
-	int stray = currentAction == 54 || currentAction == 53 ? RulesClass::Instance->RelaxedStray : RulesClass::Instance->Stray;
-	return pThis->SpawnCell && pThis->SpawnCell->DistanceFrom3D(pThis->Focus) <= stray ? Arrived : NotArrived;
+	GET(FootClass*, pMember, ESI);
+	GET_STACK(int, stray, 0x14);
+	if (R->EAX<int>() > stray && pThis->Focus)
+	{
+		const auto pTargetCell = abstract_cast<CellClass*>(pThis->Focus);
+		if (pTargetCell && IsCloseToCenter(pThis, pMember, pTargetCell, stray, 1))
+			R->EAX(stray);
+	}
+	return 0;
 }
 
 #pragma endregion

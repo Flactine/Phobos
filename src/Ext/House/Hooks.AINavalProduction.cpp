@@ -3,6 +3,7 @@
 #include <Ext/Building/Body.h>
 #include <Misc/AIProduction.h>
 #include <Misc/AIGarrisonDefense.h>
+#include <Misc/AIMapAdaptation.h>
 
 // AI Naval queue bugfix hooks
 
@@ -18,6 +19,7 @@ DEFINE_HOOK(0x444113, BuildingClass_ExitObject_NavalProductionFix1, 0x6)
 
 	auto const pHouse = pThis->Owner;
 	AIGarrisonDefense::OnExit(pThis, pObject);
+	AIMapAdaptation::OnExit(pThis, pObject);
 
 	if (pObject->WhatAmI() == AbstractType::Unit && static_cast<UnitClass*>(pObject)->Type->Naval)
 	{
@@ -99,7 +101,8 @@ DEFINE_HOOK(0x450319, BuildingClass_AI_Factory_NavalProductionFix, 0x6)
 		if (!pHouse->GetFactoryProducing(pTechnoType)) pHouse->ProducingAircraftTypeIndex = -1;
 		pTechnoType = nullptr;
 	}
-	pTechnoType = AIGarrisonDefense::ChooseProduction(pThis, pTechnoType);
+	if (!AIMapAdaptation::ChooseProduction(pThis, pTechnoType))
+		pTechnoType = AIGarrisonDefense::ChooseProduction(pThis, pTechnoType);
 	R->EAX(pTechnoType);
 	return SkipGameCode;
 }

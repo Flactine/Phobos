@@ -5,6 +5,7 @@
 #include <Misc/AIRetarget.h>
 #include <Misc/AITriggerScheduler.h>
 #include <Misc/AIGarrisonDefense.h>
+#include <Misc/AIMapAdaptation.h>
 #include <Misc/SightEdges.h>
 #include <Misc/SHPScale.h>
 #include <Misc/PlaceBuildingIdentity.h>
@@ -345,7 +346,8 @@ using PhobosTypeRegistry = TypeRegistry <
 	AITriggerConditions,
 	AIRetarget,
 	AITriggerScheduler,
-	AIGarrisonDefense
+	AIGarrisonDefense,
+	AIMapAdaptation
 	// other classes
 > ;
 
@@ -438,7 +440,7 @@ DEFINE_HOOK(0x67F7C8, LoadGame_Phobos_End, 0x5)
 
 // Private stream-layout revision; it is independent of the public Recloud
 // version. Team review/dispatch state must not be decoded as an older layout.
-constexpr int ConstructionSaveLayoutOffset=0x07000000;
+constexpr int ConstructionSaveLayoutOffset=0x08000000;
 DEFINE_HOOK(0x67D04E, GameSave_SavegameInformation, 0x7)
 {
 	REF_STACK(SavegameInformation, Info, STACK_OFFSET(0x4A4, -0x3F4));

@@ -10,6 +10,27 @@
 - 新建前预检方案国家、单位类型、容量和生产/拥有条件；已有未达编成的建筑、付费产品和在途 Core 计入未就绪上限。负防御节点仍由原版展开，在实际类型确定后再次检查；被暂缓节点由原有选择器跳过，保留需求，不卖建筑。
 - 使用 House 缓存的敌军兵种预测和近期建筑受袭类别选择方案，以已有完成方案数作平衡。不增加敌军全图扫描或随机数调用。已完成和正在补员的方案保持稳定，不自动撤换合法驻军。
 
+## 多用途与原版防御值（修订 2）
+
+- `Role=AntiInfantry,AntiArmor` 支持用途列表，以位掩码去重（Air=1、Infantry=2、Armor=4）。未知用途仍使整份方案无效；单值方案的评分与原来相同。多值方案累加各用途的需求评分，每份完整方案为所有声明用途各贡献一次覆盖。
+- 原版 `ra2-decomp/src/house.cpp` 的 `Get_Anti_*_Defense_Buildings` 和 `AI_Build_Defense` 分别读取类型字段作资格与抽样权重；`building.cpp` 的 `Anti_Air/Anti_Armor/Anti_Infantry` 又用于已有建筑覆盖及基地分区。仅在驻军选择器忽略字段不足以覆盖这些路径。
+- 对 Enabled 且非战役、非玩家、非被动国家的受管类型，原版候选与权重均改为按本国合法方案的用途并集取 0/1。保留候选前面的 Ownable、科技等级及后面的原有／虚拟前提检查，不增加新的候选来源，也不调用额外 RNG。方案驻军的可生产性仍由原有准入检查处理。
+- 已有受管建筑的三个查询改为读取实际完成方案的用途（各 0/1）；优先使用当前合法完成项目，否则按原顺序匹配完成编成。未就绪、建造／出售／未完成施工或没有完整合法编成时均为 0。不叠加类型的 Anti*Value，也不因多个可匹配方案重复计数。
+- 原生 `Calculate_Defense_Values` 会把 value<=0 改为 1，必须对受管类型的零渠道额外跳过热图贡献。否则仅覆盖防空的建筑仍会被算作反装甲、反步兵覆盖。未受管建筑与功能关闭时保留原版钳制。
+- 类型用途按 Country/BuildingType 缓存；已有建筑用途按帧、所属方、国家、类型、驻军数量和坦克链接缓存。均不序列化；读档完成后重新编译与计算，读档指针转换阶段不检查未完成的驻军记录。对象失效与场景清理释放派生记录。
+- 诊断修订为 2，`phase=plan` 输出用途掩码；汇总增加 `type-values`、`building-values`、`zero-coverage`，只作累计计数，不逐次输出日志。
+
+新增原生入口（仅改各自注明的值）：
+
+| 入口 | ABI 与继续位置 |
+| --- | --- |
+| 459870/459880/459890 / 6 | ECX=Building，完整 MOV EAX,[ECX+520h]；接管后 EAX=0/1，跳到 origin+0Ch 的 plain RET，原入口 ESP 不变 |
+| 507C36/507E26/508016 / 6 | EDI=House、ESI=BuildingType；替换 MOV EAX,[ESI+1524h/1528h/152Ch]，继续 origin+6 的原生 TEST/JLE |
+| 5076EF / 7 | EBP=House、EAX=BuildingType、EBX=原生 air/armor/infantry 分类、EDI=权重；仅替换 EDI，再重放 MOV [ESP+A4h],EAX |
+| 506D50 / 6 | ECX=House、[ESP+4]=Building、[ESP+8]=value；覆盖 PUSH EBP/MOV EBP,ESP/AND ESP,-8。受管零值在尚未执行序言时跳到 506EE3 的 RET 10h，按原调用约定清理四个参数；其他调用重放原序言 |
+
+实际构建对上述完整覆盖、继续地址和 RET 指令做二进制核对，并检查各已安装扩展的登记范围。源头字段保持原值，避免影响同类型玩家建筑与关闭功能后的原路径。
+
 ## 入口与 ABI
 
 复用现有入口，原有分发顺序和重放保持：
@@ -22,7 +43,7 @@
 | 4FEA3C / 12 | MOV EAX,[ESP+10h]; MOV ECX,[EAX]; MOV [EBP+564Ch],ECX | 准入失败返回原生平衡的 4FEA48 尾部 |
 | 701900 / 6 | 既有伤害入口 | 只记录 AI 建筑遭受正伤害的兵种类别 |
 
-唯一新 Syringe 入口为 `6EA61D / 6`，完整 `CMP EBP,[ESI+5D4h]`，ESI=Foot、EBP=Team。预约成员直接进入原生 false 尾部 `6EA856`（POP EDI/ESI/EBP; XOR AL,AL; POP EBX; ADD ESP,8; RET 0Ch）；关闭时重放原指令。实际 DLL 的完整 hook/static patch 覆盖及万花镜 runtime 写入声明需核验，不只比较起点。
+初版新增 Syringe 入口为 `6EA61D / 6`，完整 `CMP EBP,[ESI+5D4h]`，ESI=Foot、EBP=Team。预约成员直接进入原生 false 尾部 `6EA856`（POP EDI/ESI/EBP; XOR AL,AL; POP EBX; ADD ESP,8; RET 0Ch）；关闭时重放原指令。修订 2 的防御值入口另见上表。实际 DLL 的完整 hook/static patch 覆盖及万花镜 runtime 写入声明需核验，不只比较起点。
 
 万花镜新增只读 `_Kaleidoscope_ConstructionBuildingPending@4`，stdcall，一个 const Techno 指针，返回 unsigned。调用现有 `ConstructionBlocksProduction`，不猜测 Core/PlaceFirst 的 Mission。旧 DLL 缺此导出时保留原生 Mission 判断；完整独特建造交互使用配套新 DLL。在途核心查询和原生 Base::Get_Building（42E820、thiscall Base/int）仅用于已登记需求去重。
 
@@ -38,3 +59,10 @@
 ## 构建与游戏验证
 
 构建两个配套 DLL，保留构建内置检查和实际产物隐私检查；不新增独立回归测试。开发者在游戏中验证：按国家选方案、Units/Counts 混编、已有空闲优先/付费补员、防空/地面威胁切换、新建上限、坦克进驻、占用/不可达/摧毁/易主、独特建造与多态、存读档。非法方案只报原因并不生成单位。
+
+## Plan section lookup correction
+
+Plan IDs are normalized only for internal maps. LoadRules resolves each ID back
+to the actual INI section spelling before Exists/ReadString: native section CRC
+lookup is case-sensitive. This preserves mixed-case plan names and map overlays
+without requiring INI changes or per-frame section scans.

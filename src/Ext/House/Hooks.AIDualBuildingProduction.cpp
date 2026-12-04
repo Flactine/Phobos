@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <Misc/AIGarrisonDefense.h>
+#include <Misc/AIMapAdaptation.h>
 
 #include <BuildingClass.h>
 #include <BuildingTypeClass.h>
@@ -231,6 +232,14 @@ void HouseExt::UpdateAIDefenseProduction()
 
 		if (Unsorted::CurrentFrame < this->AIDefenseNextPlaceFrame)
 			return;
+		if (AIConstructionPlanner::Manages(pThis,pType)
+			&& AIMapAdaptation::PaidPlacementExpired(pThis,pFactory->Object->UniqueID,true))
+		{
+			AIMapAdaptation::DeferPaid(pThis,defIdx);
+			AIConstructionPlanner::Defer(pThis,defIdx,"defense-paid-placement-timeout",this->AIDefenseNodeCoords);
+			this->ClearAIDefenseFactory();
+			return;
+		}
 
 		// 基地计划的节点坐标可能落在可视边界之外：在该位置放置的建筑会成为
 		// 不可见、不可选中、无法被攻击的"幽灵建筑"，使战败计数永远无法归零。

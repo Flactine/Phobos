@@ -8,6 +8,7 @@
 
 #include <BeaconManagerClass.h>
 #include <Misc/AIGarrisonDefense.h>
+#include <Misc/AIMapAdaptation.h>
 
 #include <unordered_map>
 #include <algorithm>
@@ -754,6 +755,7 @@ DEFINE_HOOK(0x4F8440, HouseCLass_Update_SpyEffectRadarJam, 0x5)
 {
 	GET(HouseClass*, pThis, ECX);
 	AIGarrisonDefense::Tick();
+	AIMapAdaptation::Tick();
 
 	auto& radarJamTimer = HouseExt::Fetch(pThis)->SpyEffect_RadarJamTimer;
 

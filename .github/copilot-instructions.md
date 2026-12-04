@@ -88,6 +88,14 @@ scripts/                Build and setup scripts
 
 ## Key Patterns for Code Changes
 
+### Original engine reference
+
+When investigating original YR behavior, prefer the local `ra2-decomp` source
+reference before manually disassembling the whole routine. Use the actual game
+binary to resolve incomplete reconstructions, calling conventions, instruction
+boundaries, and hook continuation addresses; the reconstructed C++ alone does
+not establish those binary contracts.
+
 ### Extending a vanilla game class
 
 Each extension lives in `src/Ext/<ClassName>/` with:

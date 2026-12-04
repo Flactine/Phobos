@@ -18,6 +18,10 @@ public:
     static void Clear();
     static void Tick();
     static bool CanStartBuilding(HouseClass* house, BuildingTypeClass* type);
+    // Role index: 0=air, 1=infantry, 2=armor. False preserves native values.
+    static bool UsesPlanValues(HouseClass* house, BuildingTypeClass* type);
+    static bool DefenseTypeValue(HouseClass* house, BuildingTypeClass* type, int role, int& value);
+    static bool DefenseValue(BuildingClass* building, int role, int& value);
     static TechnoTypeClass* ChooseProduction(BuildingClass* producer, TechnoTypeClass* ordinary);
     static void OnExit(BuildingClass* producer, FootClass* product);
     static bool Reserved(FootClass* unit);

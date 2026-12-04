@@ -8,6 +8,9 @@
 #include <Utilities/Debug.h>
 #include <Misc/AIProduction.h>
 #include <Misc/AIConstructionPlanner.h>
+#include <Misc/AIMapAdaptation.h>
+#include <Interop/Construction.h>
+#include <map>
 #include <algorithm>
 #include <cmath>
 
@@ -15,8 +18,13 @@ void AIProduction::TracePlacement(BuildingClass* builder, BuildingClass* product
     const BaseNodeClass* node, const CellStruct& cell, const char* phase) {
     if (!builder || !product || builder->Owner->IsControlledByHuman()) return;
     // Only real placement attempts, capped for the process; no per-frame scan.
-    static unsigned reports = 0;
-    if (reports++ >= 256) return;
+    static unsigned normal=0, failures=0;
+    static std::map<unsigned,unsigned> busy;
+    const bool waiting=strcmp(phase,"factory-busy")==0;
+    const bool critical=strstr(phase,"fail") || strstr(phase,"retry") || strstr(phase,"abandon") || strstr(phase,"defer") || strstr(phase,"timeout");
+    if(waiting && busy[product->UniqueID]++>=2)return;
+    if(critical) {if(failures++>=256)return;}else if(normal++>=512)return;
+    if(busy.size()>128)busy.erase(busy.begin());
     auto* house = builder->Owner;
     int nodeIndex = -1;
     const auto& nodes = house->Base.BaseNodes;
@@ -113,6 +121,7 @@ DWORD AdaptiveResult(REGISTERS* R,AIConstructionPlanner::SiteResult result) {
     }
     const auto* node=R->Stack<BaseNodeClass*>(0x14);
     for(auto& live:house->Base.BaseNodes)if(&live==node) {
+        if(AIMapAdaptation::PaidDeferred(house,product->Type->ArrayIndex))AIMapAdaptation::DeferPaid(house,live.BuildingTypeIndex);
         if(live.BuildingTypeIndex!=product->Type->ArrayIndex)
             AIConstructionPlanner::Defer(house,live.BuildingTypeIndex,"variant-demand-deferred",live.MapCoords);
         live.MapCoords=CellStruct::Empty;live.Attempts=0;break;
@@ -130,7 +139,20 @@ unsigned long AIProduction::PrepareBuildingPlacement(REGISTERS* R) {
     if(type->PowersUpBuilding[0] || !BuildingTypeExt::Fetch(type)->PowersUp_Buildings.empty()
         || type->Wall || type->ToOverlay)return 0;
     const auto cell=R->EDX<CellStruct>();
-    if(cell!=CellStruct::Empty && MapClass::Instance.IsWithinUsableArea(cell,false))return 0;
+    auto* product=R->EDI<BuildingClass*>();
+    auto* defense=HouseExt::Fetch(builder->Owner)->AIDefenseFactory;
+    const bool defenseProduct=defense && defense->Object==product;
+    auto* factory=defenseProduct?defense:builder->Factory;
+    if(product->InLimbo && AIConstructionPlanner::Manages(builder->Owner,type)
+        && ConstructionInterop::FactoryState(factory)!=2
+        && AIMapAdaptation::PaidPlacementExpired(builder->Owner,product->UniqueID,defenseProduct)) {
+        AIMapAdaptation::DeferPaid(builder->Owner,type->ArrayIndex);
+        AIConstructionPlanner::Defer(builder->Owner,type->ArrayIndex,"paid-placement-timeout");
+        TracePlacement(builder,product,R->Stack<BaseNodeClass*>(0x14),cell,"paid-placement-timeout");
+        return AdaptiveResult(R,AIConstructionPlanner::SiteResult::Deferred);
+    }
+    if(cell!=CellStruct::Empty && MapClass::Instance.IsWithinUsableArea(cell,false)
+        && AIMapAdaptation::AllowsSite(builder->Owner,type,cell))return 0;
     CellStruct fallback;
     AIConstructionPlanner::SiteResult status;
     if(FindFallback(builder,R->EDI<BuildingClass*>()->Type,fallback,&status)) {

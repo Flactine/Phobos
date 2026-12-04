@@ -6,6 +6,7 @@
 #include <Utilities/Container.h>
 #include <Utilities/Detach.h>
 #include <Utilities/TemplateDef.h>
+#include <array>
 
 class TeamExt final : public AbstractExt, public Detach::Listener<FootClass>
 {
@@ -18,6 +19,24 @@ public:
 	static constexpr DWORD Canary = 0x414B4B41;
 
 public:
+	struct StrayOccupancySample
+	{
+		double DistanceSquared;
+		int Slots;
+	};
+
+	struct StrayAreaCache
+	{
+		int Frame { -1 };
+		CellStruct Center { CellStruct::Empty };
+		CoordStruct Origin {};
+		int Radius { -1 };
+		std::vector<StrayOccupancySample> Samples;
+	};
+
+	// Derived occupancy only: never streamed and never retains object pointers.
+	std::array<StrayAreaCache, 2> StrayAreas;
+
 	// typed owner accessor
 	TeamClass* OwnerObject() const
 	{

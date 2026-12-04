@@ -48,3 +48,13 @@ Existing Ares HunterSeeker hook shares 4CF3D0/7 and is retained; no new physical
 hooks or persistent fields. Compare actual foreign hook/patch records. Build and
 privacy checks are required, with in-game ORCA/multi-pad return and command
 responsiveness verified by the developer. Public version stays Recloud5.
+
+## Revision 3
+
+Airport-bound Enter with its dock destination/link now uses the entire native
+4CF3D0 descent path, including deceleration before Land, rather than switching
+only inside half a cell. In the companion orbit dispatcher, any native Enter
+owns the return protocol; a temporarily absent reciprocal radio link must not
+restart Circle/Move_To while descending. Landing traces require stopped native
+landing/takeoff flags, exact landing altitude and a cleared destination before
+reporting touchdown; IsInAir alone is only a layer threshold.

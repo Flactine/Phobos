@@ -1,4 +1,5 @@
 #include "AITriggerScheduler.h"
+#include "AIMapAdaptation.h"
 #include <AITriggerTypeClass.h>
 #include <HouseClass.h>
 #include <ScriptClass.h>
@@ -31,7 +32,7 @@ namespace
     bool Dirty = true;
     // House array index -> group -> frame until which retries are deferred.
     std::map<int, std::map<std::string, int>> Cooldowns;
-    struct Candidate { AITriggerTypeClass* Trigger; int Weight; int Priority; };
+    struct Candidate { AITriggerTypeClass* Trigger; int Weight; int Priority; bool NativeSpecial; };
     struct RoundState
     {
         HouseClass* House = nullptr;
@@ -127,12 +128,12 @@ namespace
     }
     void Begin(HouseClass* house)
     {
-        Round.House = house; Round.Active = Enabled && house && !house->IsControlledByHuman();
+        Round.House = house; Round.Active = house && !house->IsControlledByHuman() && (Enabled || AIMapAdaptation::AdjustsWeights(house));
         Round.Candidates.clear(); Round.BusyTypes.clear(); Round.Preparing.clear(); Pending = {};
         if (!Round.Active) return;
         Compile(); ++Counts.Rounds;
         // One native Team array pass per lottery, never a unit/world scan per trigger.
-        for (auto* team : TeamClass::Array)
+        if(Enabled)for (auto* team : TeamClass::Array)
         {
             if (!team || team->Owner != house) continue;
             // Mirror the native late duplicate veto, before drawing the lottery.
@@ -151,14 +152,14 @@ namespace
         const int index = Index(trigger);
         if (index < 0) return;
         const auto& p = Policies[index];
-        if ((trigger->Team1 && Round.BusyTypes.contains(trigger->Team1))
-            || (trigger->Team2 && Round.BusyTypes.contains(trigger->Team2)))
+        if (Enabled && ((trigger->Team1 && Round.BusyTypes.contains(trigger->Team1))
+            || (trigger->Team2 && Round.BusyTypes.contains(trigger->Team2))))
         { ++Counts.Busy; return; }
         const int needed = int(trigger->Team1 != nullptr) + int(trigger->Team2 != nullptr);
-        if (!needed || Round.Preparing[p.Group] > p.MaxPreparing - needed)
+        if (Enabled && (!needed || Round.Preparing[p.Group] > p.MaxPreparing - needed))
         { ++Counts.Capacity; return; }
         const auto houseIt = Cooldowns.find(Round.House->ArrayIndex);
-        if (houseIt != Cooldowns.end())
+        if (Enabled && houseIt != Cooldowns.end())
         {
             const auto it = houseIt->second.find(p.Group);
             if (it != houseIt->second.end() && Now() < it->second) { ++Counts.Cooling; return; }
@@ -168,7 +169,7 @@ namespace
         // zero tickets instead of overflowing its signed total in this opt-in path.
         if (!std::isfinite(weight) || weight < 1 || weight > std::numeric_limits<int>::max())
         { ++Counts.InvalidWeight; return; }
-        Round.Candidates.push_back({trigger, int(weight), p.Priority});
+        Round.Candidates.push_back({trigger, AIMapAdaptation::Weight(Round.House,trigger,int(weight)), Enabled?p.Priority:0, int(weight)==5000});
     }
     struct Ticket { AITriggerTypeClass* Trigger; int Weight; };
     struct Distribution
@@ -188,18 +189,18 @@ namespace
         const int priority = std::max_element(Round.Candidates.begin(), Round.Candidates.end(),
             [](const Candidate& a, const Candidate& b) { return a.Priority < b.Priority; })->Priority;
         const bool special = std::any_of(Round.Candidates.begin(), Round.Candidates.end(),
-            [=](const Candidate& c) { return c.Priority == priority && c.Weight == 5000; });
+            [=](const Candidate& c) { return c.Priority == priority && c.NativeSpecial; });
         const auto add = reinterpret_cast<bool(__thiscall*)(Distribution*, const Ticket*)>(0x6F25E0);
         // Keep native allocation/destruction and the one native RNG draw. Rescale
         // only an overflowing total; positive tickets remain selectable.
         long long total = 0;
         for (const auto& c : Round.Candidates)
-            if (c.Priority == priority && (!special || c.Weight == 5000)) total += c.Weight;
+            if (c.Priority == priority && (!special || c.NativeSpecial)) total += c.Weight;
         const long long divisor = std::max(1LL, (total + 0x3FFFFFFE) / 0x3FFFFFFF);
         for (const auto& c : Round.Candidates)
         {
             if (c.Priority != priority) { ++Counts.LowerPriority; continue; }
-            if (special && c.Weight != 5000) continue;
+            if (special && !c.NativeSpecial) continue;
             const Ticket ticket {c.Trigger, int(std::max(1LL, c.Weight / divisor))};
             if (add(distribution, &ticket)) distribution->Total += ticket.Weight;
         }
