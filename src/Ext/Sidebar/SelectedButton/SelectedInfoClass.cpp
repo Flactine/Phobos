@@ -685,6 +685,55 @@ bool SelectedInfoClass::ScrollRight()
 
 // ----------------------------------------
 
+namespace
+{
+	bool SelectKaleidoscopeFactoryTab(int page)
+	{
+		const auto module = GetModuleHandleA("Kaleidoscope.dll");
+		if (!module)
+			return false;
+
+		using SelectTab = HRESULT(__stdcall*)(int);
+		const auto select = reinterpret_cast<SelectTab>(
+			GetProcAddress(module, "_Kaleidoscope_Sidebar_SelectFactoryTab@4"));
+		// S_OK also consumes requests for empty pages.
+		return select && select(page) == S_OK;
+	}
+
+	void SelectFactoryProductionTab(const BuildingTypeClass* type, int configuredTab)
+	{
+		int page = configuredTab;
+		if (configuredTab < 0)
+		{
+			switch (type->Factory)
+			{
+			case AbstractType::BuildingType:
+				page = SidebarClass::Instance.ActiveTabIndex == 0 ? 1 : 0;
+				break;
+			case AbstractType::InfantryType:
+				page = 2;
+				break;
+			case AbstractType::UnitType:
+				page = type->Naval ? 4 : 3;
+				break;
+			case AbstractType::AircraftType:
+				page = 5;
+				break;
+			default:
+				return;
+			}
+		}
+
+		if (page >= 6 || SelectKaleidoscopeFactoryTab(page))
+			return;
+
+		if (page < 4)
+			TabClass::Instance.SetTab(page);
+		else if (configuredTab < 0)
+			TabClass::Instance.SetTab(3);
+	}
+}
+
 DEFINE_HOOK_AGAIN(0x5F4718, ObjectClass_Select, 0x7)
 DEFINE_HOOK(0x5F46AE, ObjectClass_Select, 0x7)
 {
@@ -696,31 +745,9 @@ DEFINE_HOOK(0x5F46AE, ObjectClass_Select, 0x7)
 
 	if (RulesExt::Global()->SetTabBySelectingFactory && pThis->WhatAmI() == AbstractType::Building && pThis->GetOwningHouse()->IsCurrentPlayer())
 	{
-		auto const pBldTypeExt = BuildingTypeExt::Fetch(specific_cast<BuildingClass*>(pThis)->Type);
-		const int tabIndex = pBldTypeExt->SetTabBySelecting;
-
-		if (tabIndex >= 0 && tabIndex < 4)
-		{
-			TabClass::Instance.SetTab(tabIndex);
-		}
-		else if (tabIndex < 0)
-		{
-			switch (specific_cast<BuildingClass*>(pThis)->Type->Factory)
-			{
-			case AbstractType::InfantryType:
-				TabClass::Instance.SetTab(2);
-				break;
-			case AbstractType::UnitType:
-			case AbstractType::AircraftType:
-				TabClass::Instance.SetTab(3);
-				break;
-			case AbstractType::BuildingType:
-				TabClass::Instance.SetTab(SidebarClass::Instance.ActiveTabIndex == 0 ? 1 : 0); // A controversial design, but no one has yet proposed a better one.
-				break;
-			default:
-				break;
-			}
-		}
+		const auto type = specific_cast<BuildingClass*>(pThis)->Type;
+		const auto typeExt = BuildingTypeExt::Fetch(type);
+		SelectFactoryProductionTab(type, typeExt->SetTabBySelecting);
 	}
 
 	if (!Phobos::Config::ShowFlashOnSelecting)
