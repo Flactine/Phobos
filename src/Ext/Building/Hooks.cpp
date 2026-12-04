@@ -8,6 +8,7 @@
 #include <Ext/Scenario/Body.h>
 #include <Ext/TechnoType/Body.h>
 #include <Ext/WarheadType/Body.h>
+#include <Interop/ProductionExit.h>
 
 #pragma region Update
 
@@ -1345,6 +1346,7 @@ DEFINE_HOOK(0x444B83, BuildingClass_ExitObject_BarracksExitCell, 0x7)
 	enum { SkipGameCode = 0x444C7C };
 
 	GET(BuildingClass*, pThis, ESI);
+	GET(TechnoClass*, pProduct, EDI);
 	GET(const int, xCoord, EBP);
 	GET(const int, yCoord, EDX);
 	REF_STACK(CoordStruct, resultCoords, STACK_OFFSET(0x140, -0x108));
@@ -1352,7 +1354,7 @@ DEFINE_HOOK(0x444B83, BuildingClass_ExitObject_BarracksExitCell, 0x7)
 	auto const pType = pThis->Type;
 	auto const pTypeExt = BuildingTypeExt::Fetch(pType);
 
-	if (pTypeExt->BarracksExitCell.isset())
+	if (pTypeExt->BarracksExitCell.isset() || ProductionExitInterop::UsesMixedInfantryExit(pThis, pProduct))
 	{
 		auto const exitCoords = pType->ExitCoord;
 		resultCoords = CoordStruct { xCoord + exitCoords.X, yCoord + exitCoords.Y, exitCoords.Z };
