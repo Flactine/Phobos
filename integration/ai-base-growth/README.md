@@ -34,6 +34,9 @@ AI.BuildingPlanner.Expand=no. One project per house searches before ordering a
 vehicle. It preserves existing yards and only uses extra Rules.BaseUnit MCVs with
 a real ConstructionYard deployment. Compatible idle, unassigned units are preferred;
 busy unassigned/in-production MCVs prevent repeated purchases.
+The selected idle MCV is reserved during the search itself, so native ambient
+auto-deployment cannot consume it before a destination is verified. Cancelling a
+project refunds only its tracked factory product, never a later same-type order.
 
 The bounded search verifies native legal deployment plus disjoint starter power,
 refinery and requested-building footprints. It prefers sites near ore and can

@@ -69,7 +69,7 @@ std::vector<State> Loaded;
 std::unordered_set<FootClass*> Reservations;
 FootClass* Command=nullptr;
 int Now(){return Unsorted::CurrentFrame;}
-void Restore(){if(Restoring){for(auto& s:Loaded)if(s.Owner){if(s.Unit && s.Phase>=2 && s.Phase<=4)Reservations.insert(s.Unit);States[s.Owner->ArrayIndex]=std::move(s);}Loaded.clear();Restoring=false;}}
+void Restore(){if(Restoring){for(auto& s:Loaded)if(s.Owner){if(s.Unit && s.Phase>=1 && s.Phase<=4)Reservations.insert(s.Unit);States[s.Owner->ArrayIndex]=std::move(s);}Loaded.clear();Restoring=false;}}
 bool Alive(const TechnoClass* t){return t && t->IsAlive && t->Health>0;}
 bool Active(HouseClass* h){return AIConstructionPlanner::Enabled(h) && !h->Defeated && !h->Type->MultiplayPassive;}
 bool Usable(BuildingClass* b){return Alive(b) && b->IsOnMap && !b->InLimbo && b->CurrentMission!=Mission::Construction
@@ -233,8 +233,8 @@ bool VerifiedSite(const State& s) {
 void ResetJob(State& s,const char* reason) {
     ++DeferredJobs;
     // Finished work/other orders are never abandoned through a stale producer.
-    if(s.Producer && s.Producer->Owner==s.Owner && s.Producer->Factory && s.Producer->Factory->Object
-      && s.Producer->Factory->Object->GetType()==s.Type)s.Producer->Factory->AbandonProduction();
+    if(s.Phase==2 && s.Unit && s.Producer && s.Producer->Owner==s.Owner && s.Producer->Factory
+      && s.Producer->Factory->Object==s.Unit)s.Producer->Factory->AbandonProduction();
     auto* unit=s.Unit;
     Reservations.erase(unit);
     s.Unit=nullptr;s.Producer=nullptr;s.Phase=0;s.Next=Now()+RetryDelay;s.MoveIssued=false;
@@ -265,6 +265,9 @@ bool Prepare(State& s) {
         if(!idle && static_cast<long long>(s.Owner->Available_Money())<static_cast<long long>(std::max(0,type->GetActualCost(s.Owner)))+funds)continue;
         s.Type=type;s.Yard=yard;s.Source=idle?idle->GetMapCoords():NearSource(producer,type);
         if(s.Source==CellStruct::Empty)continue;
+        // Keep a spare MCV out of ambient auto-deployment/recruitment while
+        // the bounded search verifies its destination, including after load.
+        s.Unit=idle;if(idle)Reservations.insert(idle);
         s.Phase=1;s.Stage=s.Offset=s.Cursor=s.Ring=s.Pass=0;s.Radius=0;s.Started=s.Progress=Now();s.Distance=INT_MAX;
         Trace("expansion-search",s);return true;
     }
@@ -341,7 +344,7 @@ void Progress(State& s) {
         if(Now()%30!=s.Owner->ArrayIndex%30)return;
         for(auto* t:TechnoTypeExt::Fetch(s.Type)->Array)if(t->WhatAmI()==AbstractType::Unit) {
             auto* u=static_cast<UnitClass*>(t);
-            if(Idle(u,s.Owner) && Reachable(u->GetMapCoords(),s.Move,s.Type) && VerifiedSite(s))
+            if((!s.Unit || s.Unit==u) && Idle(u,s.Owner) && Reachable(u->GetMapCoords(),s.Move,s.Type) && VerifiedSite(s))
                 {s.Unit=u;Reservations.insert(u);s.Phase=3;s.Progress=Now();s.MoveIssued=false;break;}
         }
     }
@@ -449,7 +452,7 @@ bool AIBaseGrowth::Reserved(FootClass* unit) {
     if(Phobos::IsLoadingSaveGame)return false;Restore();
     if(!Reservations.contains(unit) || !unit->Owner || unit->Owner->Defeated)return false;
     const auto state=States.find(unit->Owner->ArrayIndex);
-    return state!=States.end() && state->second.Owner==unit->Owner && state->second.Unit==unit && state->second.Phase>=2 && state->second.Phase<=4;
+    return state!=States.end() && state->second.Owner==unit->Owner && state->second.Unit==unit && state->second.Phase>=1 && state->second.Phase<=4;
 }
 bool AIBaseGrowth::ChooseProduction(BuildingClass* producer,TechnoTypeClass*& candidate) {
     if(Phobos::IsLoadingSaveGame || !Active(producer->Owner) || !Usable(producer) || !producer->HasPower || producer->Type->Factory!=AbstractType::UnitType
