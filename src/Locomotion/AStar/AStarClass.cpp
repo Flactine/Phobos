@@ -3,6 +3,7 @@
 #ifdef ENABLE_ASTAR_REIMPL
 
 #include <TubeClass.h>
+#include <Interop/NavigationPerformance.h>
 
 std::vector<CellStruct> AStarClass::LineCells;
 std::vector<unsigned short> AStarClass::StraightSubzones[3];
@@ -69,6 +70,10 @@ AStarClass::PathFinderData* AStarClass::FindRegularPath(
 	const bool useHierarchical
 )
 {
+	NavigationPerformance::Scope performance(NavigationPerformance::Phase::Regular);
+	NavigationPerformance::Result outcome{NavigationPerformance::Work::RegularFailure};
+	NavigationPerformance::AddWork(NavigationPerformance::Work::RegularCalls);
+	NavigationPerformance::Expanded expanded{NavigationPerformance::Work::RegularExpanded};
 	int step = 0;
 
 	// 获取终点和起点的地图单元格
@@ -172,6 +177,8 @@ AStarClass::PathFinderData* AStarClass::FindRegularPath(
 				// 是否已到达目标单元格
 				if (pCellsInChecking == pCellsFromEnd && pPathNode->NodeData->Level == this->EndLevel)
 					break;
+
+				++expanded.Count; // Count each processed node, not only empty-heap failures.
 
 				AStarClass::PathQueueNode* pBestCandidateNode = nullptr;
 				int astarCheckCellIndex = (*pCellsInChecking)->MapCoords.X + AStarClass::MapSides * (*pCellsInChecking)->MapCoords.Y;
@@ -492,6 +499,7 @@ BREAK_STEP_LOOP:
 	if (this->FindMode)
 		this->PostProcessCells(pFoot);
 
+	outcome.Success=pData!=nullptr;
 	return pData;
 }
 
@@ -506,6 +514,10 @@ bool AStarClass::FindHierarchicalPath(
 	const FootClass* const pFoot
 )
 {
+	NavigationPerformance::AddWork(NavigationPerformance::Work::HierCalls);
+	NavigationPerformance::Expanded expanded{NavigationPerformance::Work::HierExpanded};
+	NavigationPerformance::Scope performance(NavigationPerformance::Phase::Hierarchical);
+	NavigationPerformance::Result outcome{NavigationPerformance::Work::HierFailure};
 	/*
 	修复两栖单位沿岸绕路问题：
 	===
@@ -596,11 +608,17 @@ bool AStarClass::FindHierarchicalPath(
 		if (straightSubzones.empty())
 			return false;
 
-		auto AreConnected = [level, movementZone](unsigned int fromIdx, unsigned int toIdx) -> bool
+		auto AreConnected = [this, level, movementZone](unsigned int fromIdx, unsigned int toIdx) -> bool
 		{
 			if (fromIdx == toIdx)
 				return true;
 
+			const auto& banned=this->ZoneIndices[level];
+			const unsigned edge=fromIdx<toIdx?(toIdx|(fromIdx<<16)):(fromIdx|(toIdx<<16));
+			for(int i=0;i<banned.Count;++i)if(banned.Items[i]==edge) {
+				NavigationPerformance::AddWork(NavigationPerformance::Work::LineBanned);
+				return false;
+			}
 			const auto pSubzoneTracking = MapClass::Instance.SubzoneTracking[level].Items;
 			const auto pFinderSubzoneConnections = &pSubzoneTracking[fromIdx].SubzoneConnections;
 			for (int i = 0; i < pFinderSubzoneConnections->Count; ++i)
@@ -684,8 +702,10 @@ bool AStarClass::FindHierarchicalPath(
 			const int targetSubzoneIndex = static_cast<unsigned short>(targetStruct.word_0[level]);
 
 			// 快速检查直线上的子区域，不考虑任何需要绕路的情况
-			if (AStarClass::EnableRectilinear && FindRectilinearPath(level))
+			if (AStarClass::EnableRectilinear && FindRectilinearPath(level)) {
+				NavigationPerformance::AddWork(NavigationPerformance::Work::LineAccepted);
 				break;
+			}
 
 			// 获取下一层级的访问标记，用于层级间连通性检查
 			const bool isMaxLevel = level == 2;
@@ -765,17 +785,15 @@ bool AStarClass::FindHierarchicalPath(
 							const auto checkSubzonePassability = static_cast<PassabilityType>(pCheckSubzoneTracking->unknown_dword_1C);
 
 							// 计算总代价，即通行性系数+父节点代价+威胁代价+补充代价
-							float cost = static_cast<float>(AStarClass::PassabilityCoefficients[static_cast<int>(checkSubzonePassability)]
-								+ pFinderNode->Cost
-								+ (!calculateThreat ? 0 : static_cast<int>(MapClass::Instance.GetThreatPosedEstimates(pOwner, level, finderSubzoneIndex, checkSubzoneIndex) * threatAvoidanceCoefficient))
-								+ (isDiagonalConnection ? 0.001f : 0.0f));
-
-							if (AStarClass::EnableRectilinear)
-							{
-								const auto& straightFlags = AStarClass::IsStraightFlag[level];
-								if (checkSubzoneIndex < static_cast<int>(straightFlags.size()) && straightFlags[checkSubzoneIndex] == this->SearchID)
-									cost *= RECTILINEAR_DISCOUNT;
+							float stepCost=AStarClass::PassabilityCoefficients[static_cast<int>(checkSubzonePassability)];
+							if(AStarClass::EnableRectilinear) {
+								const auto& flags=AStarClass::IsStraightFlag[level];
+								if(checkSubzoneIndex<static_cast<int>(flags.size()) && flags[checkSubzoneIndex]==this->SearchID)
+									stepCost*=RECTILINEAR_DISCOUNT;
 							}
+							const float cost=static_cast<float>(stepCost+pFinderNode->Cost
+								+ (!calculateThreat?0:static_cast<int>(MapClass::Instance.GetThreatPosedEstimates(pOwner,level,finderSubzoneIndex,checkSubzoneIndex)*threatAvoidanceCoefficient))
+								+ (isDiagonalConnection?0.001f:0.0f));
 
 							const int searchID = this->SearchID;
 
@@ -826,6 +844,7 @@ bool AStarClass::FindHierarchicalPath(
 									// 创建新节点
 									const auto pHierarchyBuffer = this->HierarchyBuffer;
 									const auto pHierarchicalNode = &pHierarchyBuffer->Nodes[bufferIndex++];
+									++expanded.Count;
 									pHierarchicalNode->PreviousNodeIndex = pFinderNode - &pHierarchyBuffer->Nodes[0];
 									pHierarchicalNode->SubzoneIndex = checkSubzoneIndex;
 									pHierarchicalNode->Cost = cost;
@@ -964,6 +983,7 @@ bool AStarClass::FindHierarchicalPath(
 		if (--level >= 0)
 			continue;
 
+		outcome.Success=true;
 		return true;
 	}
 }
@@ -1056,6 +1076,7 @@ void AStarClass::ProcessFinalPath(
 	const FootClass* const pFoot
 ) const
 {
+	NavigationPerformance::Scope performance(NavigationPerformance::Phase::FinalPath);
 	const int pathLength = pPath->PathLength - 1;
 
 	if (pathLength <= 0)
@@ -1324,6 +1345,7 @@ void AStarClass::OptimizeFinalPath(
 	const FootClass* const pFoot
 ) const
 {
+	NavigationPerformance::Scope performance(NavigationPerformance::Phase::Optimize);
 	int* const pDirs = pPath->Directions;
 	const int pathLength = pPath->PathLength - 1;
 

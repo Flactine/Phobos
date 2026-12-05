@@ -1,6 +1,7 @@
 #include <Phobos.h>
 #include <Misc/LightConvFix.h>
 #include <Misc/BuildRange.h>
+#include <Misc/BridgeLookup.h>
 #include <Misc/AITriggerConditions.h>
 #include <Misc/AIRetarget.h>
 #include <Misc/AITriggerScheduler.h>
@@ -370,6 +371,7 @@ DEFINE_HOOK(0x7258D0, AnnounceInvalidPointer, 0x6)
 
 DEFINE_HOOK(0x685659, Scenario_ClearClasses, 0xa)
 {
+	BridgeLookup::Clear();
 	SightEdges::Clear();
 	SHPScaling::Clear();
 	PlaceBuildingIdentity::Clear();
@@ -421,6 +423,7 @@ DEFINE_HOOK(0x4103D0, AbstractClass_Load_ClearExtensionSlot, 0x5)
 // owners' inline slots (cleared when the owners were loaded).
 DEFINE_HOOK(0x67E685, LoadGame_PostSwizzle_Phobos, 0x5)
 {
+	BridgeLookup::EndLoad();
 	PhobosTypeRegistry::RelinkExtensions();
 	// with the restored extensions in place, the owners left over are the objects the
 	// game created itself while loading; they get their extensions now

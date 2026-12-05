@@ -6,6 +6,7 @@
 #include <array>
 #include <unordered_map>
 #include <map>
+#include <cstring>
 
 #include <Ext/AircraftType/Body.h>
 #include <Ext/Anim/Body.h>
@@ -507,7 +508,12 @@ namespace
 {
 	std::array<unsigned, 64> LandingReportedIDs {};
 	unsigned LandingReports = 0;
-	struct LandingTrace {int Started=0,LastHeight=0,MinHeight=0,MaxHeight=0,Sign=0,Reversals=0,FacingChanges=0;unsigned Facing=0;bool Warned=false;};
+	struct LandingTrace {
+		int Started=0,LastHeight=0,MinHeight=0,MaxHeight=0,Sign=0,Reversals=0,FacingChanges=0;
+		unsigned Facing=0;bool Warned=false;
+		char TypeID[0x19]{}; // Native ID has 24 bytes; keep a separate terminator.
+		int Mission=0,Status=0;bool Dock=false;
+	};
 	std::unordered_map<unsigned,LandingTrace> LandingTraces;
 	std::unordered_map<unsigned,unsigned> LandingCycles;
 	std::map<std::string,unsigned> LandingTypeReports;
@@ -522,8 +528,13 @@ namespace
 		if(quota>=16)return;++quota;++LandingCycles[id];
 		LandingReportedIDs[LandingReports++] = id;
 		const int height=aircraft->GetHeight();
-		LandingTraces.emplace(id,LandingTrace{Unsorted::CurrentFrame,height,height,height,0,0,0,unsigned(aircraft->PrimaryFacing.Current().Raw),false});
-		Debug::Log("[AircraftLanding] revision=3 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d pid=%lu tick=%lu\n",
+		LandingTrace trace{Unsorted::CurrentFrame,height,height,height,0,0,0,unsigned(aircraft->PrimaryFacing.Current().Raw),false};
+		static_assert(sizeof(trace.TypeID)==sizeof(aircraft->Type->ID)+1);
+		std::memcpy(trace.TypeID,aircraft->Type->ID,sizeof(aircraft->Type->ID));
+		trace.TypeID[sizeof(trace.TypeID)-1]='\0';
+		trace.Mission=int(aircraft->CurrentMission);trace.Status=aircraft->MissionStatus;trace.Dock=aircraft->DockNowHeadingTo!=nullptr;
+		LandingTraces.emplace(id,trace);
+		Debug::Log("[AircraftLanding] revision=4 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d pid=%lu tick=%lu\n",
 			id, aircraft->Type->ID, Unsorted::CurrentFrame, int(aircraft->CurrentMission), int(aircraft->QueuedMission),
 			aircraft->MissionStatus, aircraft->GetHeight(), loco->FlightLevel, distance, loco->CurrentSpeed,
 			loco->IsLanding, loco->IsTakingOff, loco->IsElevating, aircraft->Team != nullptr,
@@ -535,35 +546,44 @@ void AircraftLandingRulesLoaded()
 {
 	LandingReports = 0;
 	LandingTraces.clear();LandingCycles.clear();LandingTypeReports.clear();
-	Debug::Log("[AircraftLanding] revision=3 state=ready final-approach=native minimum-descent-step=20 diagnostics=performance-collector limit=64 quota-per-type=16 cycles-per-aircraft=4 outcomes=1 pid=%lu tick=%lu\n",
+	Debug::Log("[AircraftLanding] revision=4 state=ready final-approach=native minimum-descent-step=20 diagnostics=performance-collector limit=64 quota-per-type=16 cycles-per-aircraft=4 outcomes=1 removal-state=last-live-sample pid=%lu tick=%lu\n",
 		GetCurrentProcessId(), GetTickCount());
 }
 
 // Waypoint: enable and smooth moving action
 void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 {
-	if(LandingTraces.empty())return;
+	if(!aircraft || LandingTraces.empty())return;
 	const auto* collector=RadiationPerformance::Backend;
 	if(!collector || !*collector->Enabled){LandingTraces.clear();return;}
 	const auto it=LandingTraces.find(aircraft->UniqueID);if(it==LandingTraces.end())return;
 	auto& t=it->second;const int elapsed=Unsorted::CurrentFrame-t.Started;
+	if(removed) {
+		// Native Aircraft::~AircraftClass clears Type before BOTH late DTOR
+		// hooks (4141FA/41426D). Only the still-live base object's ID was read
+		// above; do not call GetHeight/locomotion/type APIs during teardown.
+		Debug::Log("[AircraftLanding] revision=4 phase=removed id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d removal-state=last-live-sample pid=%lu tick=%lu\n",
+			it->first,t.TypeID,elapsed,t.LastHeight,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,t.Mission,t.Status,int(t.Dock),
+			Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
+		LandingTraces.erase(it);return;
+	}
 	const int height=aircraft->GetHeight(),delta=height-t.LastHeight;
 	const int sign=(delta>0)-(delta<0);
 	if(sign && t.Sign && sign!=t.Sign)++t.Reversals;
 	if(sign)t.Sign=sign;t.LastHeight=height;t.MinHeight=std::min(t.MinHeight,height);t.MaxHeight=std::max(t.MaxHeight,height);
 	const auto facing=unsigned(aircraft->PrimaryFacing.Current().Raw);if(facing!=t.Facing)++t.FacingChanges;t.Facing=facing;
+	t.Mission=int(aircraft->CurrentMission);t.Status=aircraft->MissionStatus;t.Dock=aircraft->DockNowHeadingTo!=nullptr;
 	const char* phase=nullptr;bool terminal=true;
-	if(removed)phase="removed";
-	else if(const auto loco=locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
+	if(const auto loco=locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
         loco && !loco->IsLanding && !loco->IsTakingOff && loco->CurrentSpeed==0
         && height==aircraft->Landing_Altitude() && !aircraft->Destination)phase="touchdown";
 	else if(aircraft->CurrentMission!=Mission::Enter && aircraft->QueuedMission!=Mission::Enter)phase="mission-changed";
 	else if(elapsed>=1800)phase="approach-timeout";
 	else if(elapsed>=600 && !t.Warned) {phase="approach-still-active";t.Warned=true;terminal=false;}
 	if(!phase)return;
-	Debug::Log("[AircraftLanding] revision=3 phase=%s id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d pid=%lu tick=%lu\n",
-		phase,aircraft->UniqueID,aircraft->Type->ID,elapsed,height,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,int(aircraft->CurrentMission),aircraft->MissionStatus,
-		aircraft->DockNowHeadingTo!=nullptr,Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
+	Debug::Log("[AircraftLanding] revision=4 phase=%s id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d pid=%lu tick=%lu\n",
+		phase,it->first,t.TypeID,elapsed,height,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,t.Mission,t.Status,
+		int(t.Dock),Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
 	if(terminal)LandingTraces.erase(it);
 }
 
