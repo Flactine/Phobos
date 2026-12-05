@@ -3,6 +3,26 @@
 #include <Utilities/AresHelper.h>
 #include <Utilities/AresFunctions.h>
 
+static void ApplyAmbulanceEffect(TechnoClass* pTransport, FootClass* pPassenger)
+{
+	if (!pTransport || !pPassenger)
+		return;
+
+	auto const pTransportTypeExt = TechnoExt::Fetch(pTransport)->TypeExtData;
+
+	if (!pTransportTypeExt->CanHealPassenger(pPassenger))
+		return;
+
+	const auto pPassengerType = pPassenger->GetTechnoType();
+	const int strength = pPassengerType->Strength;
+
+	if (pPassenger->Health < strength)
+	{
+		pPassenger->Health = strength;
+		pPassenger->EstimatedHealth = strength;
+	}
+}
+
 DEFINE_HOOK_AGAIN(0x6FA33C, TechnoClass_ThreatEvals_OpenToppedOwner, 0x6) // TechnoClass::AI
 DEFINE_HOOK_AGAIN(0x6F89F4, TechnoClass_ThreatEvals_OpenToppedOwner, 0x6) // TechnoClass::EvaluateCell
 DEFINE_HOOK_AGAIN(0x6F7EC2, TechnoClass_ThreatEvals_OpenToppedOwner, 0x6) // TechnoClass::EvaluateObject
@@ -83,6 +103,8 @@ DEFINE_HOOK(0x71067B, TechnoClass_EnterTransport, 0x7)
 		{
 			ScenarioExt::Global()->TransportReloaders.push_back(pExt);
 		}
+
+		ApplyAmbulanceEffect(pThis, pPassenger);
 	}
 
 	return 0;
@@ -324,6 +346,8 @@ static inline void DoEnterNow(UnitClass* pTransport, FootClass* pPassenger, Foot
 
 	pTransport->AddPassenger(pPassenger); // Don't swap order casually, very very important
 	pPassenger->Transporter = pTransport;
+
+	ApplyAmbulanceEffect(pTransport, pPassenger);
 
 	if (pTransport->Type->OpenTopped)
 		pTransport->EnteredOpenTopped(pPassenger);
