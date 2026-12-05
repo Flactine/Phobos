@@ -513,6 +513,7 @@ namespace
 		unsigned Facing=0;bool Warned=false;
 		char TypeID[0x19]{}; // Native ID has 24 bytes; keep a separate terminator.
 		int Mission=0,Status=0;bool Dock=false;
+		unsigned LinkLosses=0,LandingFrames=0,TakeoffFrames=0;bool Linked=false;
 	};
 	std::unordered_map<unsigned,LandingTrace> LandingTraces;
 	std::unordered_map<unsigned,unsigned> LandingCycles;
@@ -521,6 +522,9 @@ namespace
 	{
 		const auto* collector = RadiationPerformance::Backend;
 		if (!collector || !*collector->Enabled || LandingReports == LandingReportedIDs.size()) return;
+		// Match native Nearing_Target's last three cells, not the entire return
+		// flight. Distant turning/climbing is not evidence of a failed touchdown.
+		if (distance >= 768 && !loco->IsLanding && !loco->IsTakingOff) return;
 		const auto id = aircraft->UniqueID;
 		const auto cycle=LandingCycles.find(id);
 		if(LandingTraces.contains(id) || (cycle!=LandingCycles.end() && cycle->second>=4))return;
@@ -533,11 +537,13 @@ namespace
 		std::memcpy(trace.TypeID,aircraft->Type->ID,sizeof(aircraft->Type->ID));
 		trace.TypeID[sizeof(trace.TypeID)-1]='\0';
 		trace.Mission=int(aircraft->CurrentMission);trace.Status=aircraft->MissionStatus;trace.Dock=aircraft->DockNowHeadingTo!=nullptr;
+		trace.Linked=aircraft->ContainsLink(aircraft->DockNowHeadingTo);
 		LandingTraces.emplace(id,trace);
-		Debug::Log("[AircraftLanding] revision=4 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d pid=%lu tick=%lu\n",
+		Debug::Log("[AircraftLanding] revision=5 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d linked=%d pid=%lu tick=%lu\n",
 			id, aircraft->Type->ID, Unsorted::CurrentFrame, int(aircraft->CurrentMission), int(aircraft->QueuedMission),
 			aircraft->MissionStatus, aircraft->GetHeight(), loco->FlightLevel, distance, loco->CurrentSpeed,
 			loco->IsLanding, loco->IsTakingOff, loco->IsElevating, aircraft->Team != nullptr,
+			trace.Linked,
 			GetCurrentProcessId(), GetTickCount());
 	}
 }
@@ -546,7 +552,7 @@ void AircraftLandingRulesLoaded()
 {
 	LandingReports = 0;
 	LandingTraces.clear();LandingCycles.clear();LandingTypeReports.clear();
-	Debug::Log("[AircraftLanding] revision=4 state=ready final-approach=native minimum-descent-step=20 diagnostics=performance-collector limit=64 quota-per-type=16 cycles-per-aircraft=4 outcomes=1 removal-state=last-live-sample pid=%lu tick=%lu\n",
+	Debug::Log("[AircraftLanding] revision=5 state=ready final-approach=native handoff=enter-dock-with-or-without-link trace-start=last-three-cells-or-landing minimum-descent-step=20 diagnostics=performance-collector limit=64 quota-per-type=16 cycles-per-aircraft=4 outcomes=1 removal-state=last-live-sample pid=%lu tick=%lu\n",
 		GetCurrentProcessId(), GetTickCount());
 }
 
@@ -562,7 +568,7 @@ void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 		// Native Aircraft::~AircraftClass clears Type before BOTH late DTOR
 		// hooks (4141FA/41426D). Only the still-live base object's ID was read
 		// above; do not call GetHeight/locomotion/type APIs during teardown.
-		Debug::Log("[AircraftLanding] revision=4 phase=removed id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d removal-state=last-live-sample pid=%lu tick=%lu\n",
+		Debug::Log("[AircraftLanding] revision=5 phase=removed id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d removal-state=last-live-sample pid=%lu tick=%lu\n",
 			it->first,t.TypeID,elapsed,t.LastHeight,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,t.Mission,t.Status,int(t.Dock),
 			Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
 		LandingTraces.erase(it);return;
@@ -573,17 +579,22 @@ void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 	if(sign)t.Sign=sign;t.LastHeight=height;t.MinHeight=std::min(t.MinHeight,height);t.MaxHeight=std::max(t.MaxHeight,height);
 	const auto facing=unsigned(aircraft->PrimaryFacing.Current().Raw);if(facing!=t.Facing)++t.FacingChanges;t.Facing=facing;
 	t.Mission=int(aircraft->CurrentMission);t.Status=aircraft->MissionStatus;t.Dock=aircraft->DockNowHeadingTo!=nullptr;
+	const auto loco=locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
+	const bool linked=aircraft->DockNowHeadingTo && aircraft->ContainsLink(aircraft->DockNowHeadingTo);
+	if(t.Linked && !linked)++t.LinkLosses;t.Linked=linked;
+	if(loco){t.LandingFrames+=unsigned(loco->IsLanding);t.TakeoffFrames+=unsigned(loco->IsTakingOff);}
 	const char* phase=nullptr;bool terminal=true;
-	if(const auto loco=locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
-        loco && !loco->IsLanding && !loco->IsTakingOff && loco->CurrentSpeed==0
+	if(loco && !loco->IsLanding && !loco->IsTakingOff && loco->CurrentSpeed==0
         && height==aircraft->Landing_Altitude() && !aircraft->Destination)phase="touchdown";
 	else if(aircraft->CurrentMission!=Mission::Enter && aircraft->QueuedMission!=Mission::Enter)phase="mission-changed";
 	else if(elapsed>=1800)phase="approach-timeout";
 	else if(elapsed>=600 && !t.Warned) {phase="approach-still-active";t.Warned=true;terminal=false;}
 	if(!phase)return;
-	Debug::Log("[AircraftLanding] revision=4 phase=%s id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d pid=%lu tick=%lu\n",
+	Debug::Log("[AircraftLanding] revision=5 phase=%s id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d linked=%d link-losses=%u landing-frames=%u takeoff-frames=%u flight-level=%d speed=%.5f landing=%d taking-off=%d pid=%lu tick=%lu\n",
 		phase,it->first,t.TypeID,elapsed,height,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,t.Mission,t.Status,
-		int(t.Dock),Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
+		int(t.Dock),Unsorted::CurrentFrame,int(t.Linked),t.LinkLosses,t.LandingFrames,t.TakeoffFrames,
+		loco?loco->FlightLevel:-1,loco?loco->CurrentSpeed:0.0,loco?int(loco->IsLanding):0,loco?int(loco->IsTakingOff):0,
+		GetCurrentProcessId(),GetTickCount());
 	if(terminal)LandingTraces.erase(it);
 }
 
@@ -831,11 +842,12 @@ DEFINE_HOOK(0x4CF3D0, FlyLocomotionClass_FlightUpdate_SetFlightLevel, 0x7) // Ma
 	GET_STACK(FlyLocomotionClass* const, pThis, STACK_OFFSET(0x48, -0x28));
 	GET(const int, distance, EBX);
 	const bool returningAirport = pAircraft->CurrentMission == Mission::Enter
-		&& pAircraft->Destination && pAircraft->Destination == pAircraft->DockNowHeadingTo
-		&& pAircraft->ContainsLink(pAircraft->DockNowHeadingTo);
+		&& pAircraft->Destination && pAircraft->Destination == pAircraft->DockNowHeadingTo;
 	// Airport returns must keep the complete native descent/deceleration path.
 	// Early interpolation can cross the ground-layer threshold before Land has
 	// started, causing LZ-clear checks to alternate takeoff and landing.
+	// A link is NOT a prerequisite: native Mission_Enter TRAVEL renegotiates it
+	// and Nearing_Target calls New_LZ when the reservation has been lost.
 	if (returningAirport)
 	{
 		ReportLandingHandoff(pAircraft, pThis, distance);
@@ -871,11 +883,6 @@ DEFINE_HOOK(0x4CF3D0, FlyLocomotionClass_FlightUpdate_SetFlightLevel, 0x7) // Ma
 		const auto floorHeight = MapClass::Instance.GetCellFloorHeight(pThis->MovingDestination);
 		const auto destinationHeight = pThis->MovingDestination.Z - floorHeight + 1;
 		pThis->FlightLevel = static_cast<int>((flightLevel - destinationHeight) * (static_cast<double>(distance) / pType->SlowdownDistance)) + destinationHeight;
-		// Movement_AI uses a minimum 20-lepton downward step and can overshoot
-		// a small positive approach altitude to zero before Land has begun.
-		// Keep that last physical touchdown exclusively in the native path.
-		if (returningAirport)
-			pThis->FlightLevel = std::max(pThis->FlightLevel, pAircraft->Landing_Altitude() + 20);
 	}
 	else
 	{

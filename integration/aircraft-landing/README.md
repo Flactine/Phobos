@@ -68,3 +68,21 @@ owns the return protocol; a temporarily absent reciprocal radio link must not
 restart Circle/Move_To while descending. Landing traces require stopped native
 landing/takeoff flags, exact landing altitude and a cleared destination before
 reporting touchdown; IsInAir alone is only a layer threshold.
+
+## Revision 5
+
+The Enter/dock-destination handoff no longer requires ContainsLink. Native
+Mission_Enter (419C80, TRAVEL) may legitimately lose or renegotiate that link;
+Nearing_Target (4CEFB0) then uses New_LZ, and Process_Landing (4CE840) verifies
+the link before touchdown. Previously those same returns could re-enter early
+descent when the link disappeared. This is a confirmed uncovered branch, and a
+candidate for reported BEAG/B2 stalls; the previous run's traces do not establish
+it as the sole cause. Native occupancy checks, radio negotiation and RearApproach
+remain intact. The unreachable altitude clamp after the handoff is removed.
+
+Traces now start within the native three-cell approach radius, or with native
+landing/takeoff already active. Limits remain 64 per rules load, 16 per type and
+four cycles per aircraft. This avoids spending the quota on distant flights.
+Live outcomes include link losses, landing/takeoff frame counts, flight level
+and speed. Removed objects still use only cached last-live data. No new hooks,
+save fields, gameplay timeouts, automatic repositioning or forced landing.
