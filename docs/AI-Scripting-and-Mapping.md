@@ -1,5 +1,41 @@
 # AI Scripting and Mapping
 
+## AI defense spacing and temporary defense
+
+```ini
+[AI]
+AI.ReactiveDefense=no                 ; Explicitly enable predictive temporary towers
+AI.ReactiveDefense.QuietDelay=300      ; Logic frames without a threat before refund/sale
+AI.ReactiveDefense.ReserveMoney=2000   ; Money reserved for ordinary development
+AI.ReactiveDefense.LookAhead=20        ; Cells around operational base buildings
+AI.ReactiveDefense.PredictFrames=120   ; Linear motion prediction horizon, logic frames
+AI.ReactiveDefense.Diagnostics=no
+
+[SOMEDEFENSE]
+AI.Defense.MinSpacing=0                ; Cell gap between same-type foundation bounds
+```
+
+Spacing defaults to zero and affects AI only. `PlaceBuilding` forms count as
+their main identity when that feature is enabled. Existing towers are retained.
+Hostile damage to the base permits one additional tower of each spacing-limited
+type per threat wave; these extra towers are sold after the threat disappears
+for `QuietDelay` frames.
+
+Reactive defense uses the side's original `[AI]` base defense list. It chooses a
+cheap, low-tech buildable tower for the enemy category and normally pays for it.
+It holds at most one private order per house and places it only at a legal site
+that can cover the approaching target. Ordinary building and defense production
+continue. A retreat refunds an unplaced order after the quiet delay; one wave
+does not repeatedly create towers if its target survives. Tight space cancels
+and refunds a ready order after a bounded placement wait.
+
+The companion Kaleidoscope construction service is required. PlaceFirst and
+Core retain their own build/placement/delivery timing; prepared orders cannot
+skip construction. Pending core-delivered sites are tracked until completion,
+and sale waits for an operational building. Save and load with the same DLLs.
+Prediction is a bounded extrapolation of observed movement, not full route
+simulation. Unstaffed bunkers are left to the garrison planner.
+
 This page describes all AI scripting and mapping related additions and changes introduced by Phobos.
 
 ## Bugfixes and Miscellanous

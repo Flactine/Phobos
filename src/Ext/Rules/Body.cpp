@@ -1,3 +1,4 @@
+#include <Misc/AIReactiveDefense.h>
 #include "Body.h"
 #include <Misc/AIConstructionPlanner.h>
 #include <Misc/AITriggerConditions.h>
@@ -112,6 +113,7 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 	AITriggerScheduler::LoadRules(pINI);
 	AIGarrisonDefense::LoadRules(pINI);
 	AIMapAdaptation::LoadRules(pINI);
+	AIReactiveDefense::LoadRules(pINI);
 	AircraftLandingRulesLoaded();
 }
 

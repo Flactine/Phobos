@@ -1,3 +1,4 @@
+#include <Misc/AIReactiveDefense.h>
 #include "Body.h"
 #include <Ext/Rules/Body.h>
 #include <Ext/BuildingType/Body.h>
@@ -61,6 +62,7 @@ bool FallbackEnabled(HouseClass* house) {
 bool CanPlaceAt(HouseClass* house, BuildingTypeClass* type, CellStruct cell,
     int spacing, int level, int width, int height) {
     if(cell==CellStruct::Empty || !MapClass::Instance.IsWithinUsableArea(cell,false))return false;
+    if(!AIReactiveDefense::AllowsSite(house,type,cell))return false;
     RectangleStruct rect {cell.X - spacing, cell.Y - spacing, width + 2 * spacing, height + 2 * spacing};
     using Buildable = bool(__thiscall*)(MapClass*, RectangleStruct*, int);
     using Spacer = bool(__thiscall*)(HouseClass*, BuildingTypeClass*, CellStruct*);

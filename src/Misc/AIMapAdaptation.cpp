@@ -1,3 +1,4 @@
+#include <Misc/AIReactiveDefense.h>
 #include "AIMapAdaptation.h"
 #include <AITriggerTypeClass.h>
 #include <BuildingClass.h>
@@ -314,6 +315,7 @@ bool AIMapAdaptation::HasSite(HouseClass* h,BuildingTypeClass* t) {
 void AIMapAdaptation::ReserveSite(HouseClass* h,BuildingTypeClass* t,const CellStruct& at) {Sites[h->ArrayIndex].push_back({t,at});}
 void AIMapAdaptation::ResetSites(HouseClass* h) {Sites.erase(h->ArrayIndex);}
 bool AIMapAdaptation::AllowsSite(HouseClass* h,BuildingTypeClass* type,const CellStruct& at,bool reserving) {
+    if(!AIReactiveDefense::AllowsSite(h,type,at))return false;
     if(!ReserveSpace(h))return true;
     const auto* rules=RulesClass::Instance;
     const auto member=[&](const auto& list){for(auto* t:list)if(PlaceBuildingIdentity::Matches(type,t))return true;return false;};

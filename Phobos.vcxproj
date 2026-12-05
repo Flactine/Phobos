@@ -148,6 +148,7 @@
     <ClCompile Include="src\Misc\AITriggerScheduler.cpp" />
     <ClCompile Include="src\Misc\AIGarrisonDefense.cpp" />
     <ClCompile Include="src\Misc\AIMapAdaptation.cpp" />
+    <ClCompile Include="src\Misc\AIReactiveDefense.cpp" />
     <ClCompile Include="src\Misc\Pathfinding.cpp" />
     <ClCompile Include="src\Misc\BridgeLookup.cpp" />
     <ClCompile Include="src\Ext\Unit\Hooks.AutoRepair.cpp" />
@@ -646,6 +647,7 @@
     <ClInclude Include="src\Misc\AITriggerScheduler.h" />
     <ClInclude Include="src\Misc\AIGarrisonDefense.h" />
     <ClInclude Include="src\Misc\AIMapAdaptation.h" />
+    <ClInclude Include="src\Misc\AIReactiveDefense.h" />
     <ClInclude Include="src\Misc\SHPScale.h" />
     <ClInclude Include="src\Misc\PlaceBuildingIdentity.h" />
     <ClInclude Include="src\Utilities\AresFunctions.h" />

@@ -1,3 +1,4 @@
+#include <Misc/AIReactiveDefense.h>
 #include <Phobos.h>
 #include <Misc/LightConvFix.h>
 #include <Misc/BuildRange.h>
@@ -348,7 +349,8 @@ using PhobosTypeRegistry = TypeRegistry <
 	AIRetarget,
 	AITriggerScheduler,
 	AIGarrisonDefense,
-	AIMapAdaptation
+	AIMapAdaptation,
+	AIReactiveDefense
 	// other classes
 > ;
 

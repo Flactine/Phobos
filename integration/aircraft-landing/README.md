@@ -86,3 +86,21 @@ four cycles per aircraft. This avoids spending the quota on distant flights.
 Live outcomes include link losses, landing/takeoff frame counts, flight level
 and speed. Removed objects still use only cached last-live data. No new hooks,
 save fields, gameplay timeouts, automatic repositioning or forced landing.
+
+## Revision 6
+
+Native TryNearestDockBuilding (41BBD0) sends RADIO_CAN_LOAD and rewrites
+DockNowHeadingTo; it is not a read-only lookup. The extension no longer polls
+it during Enter/Return or while parked. Native mission/radio code owns those
+reservations. AI Team aircraft also retain the native StateUpdate Land branch,
+matching the existing Team exclusions in the extended Guard/AreaGuard logic.
+These are source-level interference fixes; the last recorded ORCA returns all
+completed normally, so the sole cause of the later reported stall is unproven.
+
+The old global 64-start budget was exhausted during that run. It now renews
+every 3600 logic frames (same per-type/cycle caps). A landed trace remains for
+120 frames, and existing aircraft updates probe Guard near its dock every
+16 frames for active landing/takeoff above landing altitude. Four height
+reversals after touchdown yield a bounded post-touchdown-oscillation event.
+This extends evidence to failures that start after Enter completed; no order,
+position, speed, radio or locomotor flag is written by diagnostics.

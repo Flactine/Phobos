@@ -1,4 +1,5 @@
-﻿#include <Ext/Building/Body.h>
+﻿#include <Misc/AIReactiveDefense.h>
+#include <Ext/Building/Body.h>
 #include <Ext/House/Body.h>
 #include <Ext/InfantryType/Body.h>
 #include <Ext/TEvent/Body.h>
@@ -41,6 +42,7 @@ DEFINE_HOOK(0x701900, TechnoClass_ReceiveDamage_Shield, 0x6)
 	const auto pSourceHouse = pAttacker ? pAttacker->Owner : args->SourceHouse;
 	const auto pTargetHouse = pThis->Owner;
 	AIGarrisonDefense::ObserveDamage(pThis, pAttacker, damage);
+	AIReactiveDefense::ObserveDamage(pThis,pAttacker,damage);
 
 	// Apply warhead effects
 	if (damage && !pWHExt->ApplyPerTargetEffectsOnDetonate.Get(RulesExt::Global()->ApplyPerTargetEffectsOnDetonate))
