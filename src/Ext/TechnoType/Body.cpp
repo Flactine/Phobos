@@ -17,6 +17,7 @@
 
 #include <Utilities/AresFunctions.h>
 #include <Utilities/AresHelper.h>
+#include <Utilities/EnumFunctions.h>
 #include <limits>
 
 namespace
@@ -296,6 +297,19 @@ bool TechnoTypeExt::IsSecondary(const int weaponIndex) const
 		return this->MultiWeapon_IsSecondary[weaponIndex];
 
 	return weaponIndex != 0;
+}
+
+bool TechnoTypeExt::CanHealPassenger(TechnoClass* pPassenger) const
+{
+	if (!this->Ambulance || !pPassenger)
+		return false;
+
+	const auto pPassengerType = pPassenger->GetTechnoType();
+
+	return pPassengerType
+		&& EnumFunctions::IsTechnoEligible(pPassenger, this->Ambulance_AffectsTarget, true)
+		&& (this->Ambulance_AffectTypes.empty() || this->Ambulance_AffectTypes.Contains(pPassengerType))
+		&& !this->Ambulance_IgnoreTypes.Contains(pPassengerType);
 }
 
 int TechnoTypeExt::SelectMultiWeapon(TechnoClass* const pThis, AbstractClass* const pTarget) const
@@ -1335,6 +1349,10 @@ void TechnoTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->SelfHealGainType.Read(exINI, pSection, "SelfHealGainType");
 	this->Passengers_SyncOwner.Read(exINI, pSection, "Passengers.SyncOwner");
 	this->Passengers_SyncOwner_RevertOnExit.Read(exINI, pSection, "Passengers.SyncOwner.RevertOnExit");
+	this->Ambulance.Read(exINI, pSection, "Ambulance");
+	this->Ambulance_AffectTypes.Read(exINI, pSection, "Ambulance.AffectTypes");
+	this->Ambulance_IgnoreTypes.Read(exINI, pSection, "Ambulance.IgnoreTypes");
+	this->Ambulance_AffectsTarget.Read(exINI, pSection, "Ambulance.AffectsTarget");
 
 	this->IronCurtain_KeptOnDeploy.Read(exINI, pSection, "IronCurtain.KeptOnDeploy");
 	this->IronCurtain_Effect.Read(exINI, pSection, "IronCurtain.Effect");
@@ -3118,6 +3136,7 @@ namespace
 {
 	constexpr unsigned CarrierTypeTag = 0x31545943; // CYT1
 	constexpr unsigned PassengerAttachEffectsTag = 0x31454150; // PAE1
+	constexpr unsigned AmbulanceTag = 0x31424D41; // AMB1
 }
 
 template<typename T>
@@ -3179,6 +3198,14 @@ void TechnoTypeExt::LoadFromStream(PhobosStreamReader& Stm)
 	if (Stm.Peek(tag) && tag == PassengerAttachEffectsTag && Stm.Expect(PassengerAttachEffectsTag))
 		Stm.Process(this->PassengerAttachEffects);
 
+	if (Stm.Peek(tag) && tag == AmbulanceTag && Stm.Expect(AmbulanceTag))
+	{
+		Stm.Process(this->Ambulance)
+			.Process(this->Ambulance_AffectTypes)
+			.Process(this->Ambulance_IgnoreTypes)
+			.Process(this->Ambulance_AffectsTarget);
+	}
+
 	if (!this->PsychicDetectable)
 		Phobos::Optimizations::DisablePsychicDetectable = false;
 }
@@ -3197,6 +3224,15 @@ void TechnoTypeExt::SaveToStream(PhobosStreamWriter& Stm)
 	{
 		Stm.Save(PassengerAttachEffectsTag);
 		Stm.Process(this->PassengerAttachEffects);
+	}
+
+	if (this->Ambulance)
+	{
+		Stm.Save(AmbulanceTag);
+		Stm.Process(this->Ambulance)
+			.Process(this->Ambulance_AffectTypes)
+			.Process(this->Ambulance_IgnoreTypes)
+			.Process(this->Ambulance_AffectsTarget);
 	}
 }
 

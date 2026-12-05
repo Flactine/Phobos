@@ -235,6 +235,10 @@ public:
 	Nullable<SelfHealGainType> SelfHealGainType;
 	Nullable<bool> Passengers_SyncOwner;
 	Nullable<bool> Passengers_SyncOwner_RevertOnExit;
+	Valueable<bool> Ambulance;
+	ValueableVector<TechnoTypeClass*> Ambulance_AffectTypes;
+	ValueableVector<TechnoTypeClass*> Ambulance_IgnoreTypes;
+	Valueable<AffectedTarget> Ambulance_AffectsTarget;
 
 	Nullable<bool> IronCurtain_KeptOnDeploy;
 	Nullable<IronCurtainEffect> IronCurtain_Effect;
@@ -1013,6 +1017,10 @@ public:
 		, SelfHealGainType {}
 		, Passengers_SyncOwner {}
 		, Passengers_SyncOwner_RevertOnExit {}
+		, Ambulance { false }
+		, Ambulance_AffectTypes {}
+		, Ambulance_IgnoreTypes {}
+		, Ambulance_AffectsTarget { AffectedTarget::All }
 
 		, IronCurtain_KeptOnDeploy {}
 		, IronCurtain_Effect {}
@@ -1464,6 +1472,7 @@ public:
 	void ApplyTurretOffset(Matrix3D* mtx, double factor = 1.0);
 	void CalculateSpawnerRange();
 	bool IsSecondary(const int weaponIndex) const;
+	bool CanHealPassenger(TechnoClass* pPassenger) const;
 	const std::string GetGunnerID(int idx) const;
 
 	int SelectForceWeapon(TechnoClass* pThis, AbstractClass* pTarget) const;
