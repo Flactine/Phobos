@@ -10,6 +10,7 @@ class FactoryClass;
 #include <Utilities/TemplateDef.h>
 
 #include <array>
+#include <string>
 #include <vector>
 #include <Misc/AIConstructionPlanner.h>
 
@@ -138,6 +139,11 @@ public:
 	std::int64_t AIPowerDelta;
 	bool AIVirtualPlanPending = false;
 	bool AIVirtualPlanGenerated = false;
+	bool AITechRouteResolved = false;
+	std::string AITechRoute;
+	// Derived index is rebuilt after load/configuration; never serialized.
+	unsigned AITechRouteCacheRevision = 0;
+	int AITechRouteCacheIndex = -1;
 	std::vector<int> AIVirtualPlanKnownTypes;
 	std::vector<std::pair<int,int>> AIConstructionDeferred;
 	int AIConstructionBuildingCount=-1;

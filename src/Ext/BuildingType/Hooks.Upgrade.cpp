@@ -111,6 +111,8 @@ CanBuildResult CheckExBuildLimit(HouseClass* pHouse, TechnoTypeClass* pItem, boo
 	return pItem->BuildLimit <= count ? CanBuildResult::TemporarilyUnbuildable : defaultResult;
 }
 
+#include <Misc/AITechRoutes.h>
+
 DEFINE_HOOK(0x4F8361, HouseClass_CanBuild_UpgradesInteraction, 0x3)
 {
 	GET(HouseClass* const, pThis, ECX);
@@ -118,6 +120,11 @@ DEFINE_HOOK(0x4F8361, HouseClass_CanBuild_UpgradesInteraction, 0x3)
 	GET_STACK(const bool, buildLimitOnly, 0x8);
 	GET_STACK(const bool, includeInProduction, 0xC);
 	GET(CanBuildResult, canBuild, EAX); // resultOfAres
+	// Route membership denies AI production; it cannot grant native/Ares
+	// prerequisites or change build-limit-only accounting.
+	if (!buildLimitOnly)
+		if (auto* building = abstract_cast<BuildingTypeClass*>(pItem))
+			if (!AITechRoutes::Allows(pThis, building)) canBuild = CanBuildResult::Unbuildable;
 
 	if (canBuild == CanBuildResult::Buildable)
 	{

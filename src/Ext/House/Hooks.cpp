@@ -1,5 +1,6 @@
 ﻿#include <Misc/AIReactiveDefense.h>
 #include "Body.h"
+#include <Misc/AITechRoutes.h>
 
 #include <Ext/Aircraft/Body.h>
 #include <Ext/Scenario/Body.h>
@@ -755,6 +756,7 @@ namespace SpyEffectRadarJamContext
 DEFINE_HOOK(0x4F8440, HouseCLass_Update_SpyEffectRadarJam, 0x5)
 {
 	GET(HouseClass*, pThis, ECX);
+	AITechRoutes::EnsureSelected(pThis);
 	AIGarrisonDefense::Tick();
 	AIMapAdaptation::Tick();
 	AIReactiveDefense::Tick();

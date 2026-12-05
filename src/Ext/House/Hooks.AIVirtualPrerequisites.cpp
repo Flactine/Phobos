@@ -1,5 +1,6 @@
 #include "Body.h"
 #include <Misc/AIProduction.h>
+#include <Misc/AITechRoutes.h>
 #include <Misc/PlaceBuildingIdentity.h>
 #include <BuildingClass.h>
 #include <BuildingTypeClass.h>
@@ -31,6 +32,9 @@ namespace
         const DynamicVectorClass<BuildingTypeClass*>* planned, int count)
     {
         const auto& virtuals = HouseExt::Fetch(house)->OwnedLimboDeliveredBuildings;
+        AITechRoutes::EnsureSelected(house);
+        if (item->WhatAmI() == AbstractType::BuildingType
+            && !AITechRoutes::Allows(house, static_cast<BuildingTypeClass*>(item))) return false;
         if (house->IsControlledByHuman() || virtuals.empty())
             return house->AllPrerequisitesAvailable(item, *planned, count);
 
@@ -61,7 +65,10 @@ DEFINE_FUNCTION_JUMP(CALL, 0x50802C, PlannedPrerequisites);
 // placement alternatives, rather than extra independent base-plan orders.
 DEFINE_HOOK(0x505576, HouseClass_GenerateAIBuildList_SkipHiddenForms, 0x6)
 {
-    return PlaceBuildingIdentity::IsHiddenAIForm(R->ESI<BuildingTypeClass*>(),R->EBX<HouseClass*>()) ? 0x5056C1 : 0;
+    auto* house = R->EBX<HouseClass*>();
+    auto* type = R->ESI<BuildingTypeClass*>();
+    AITechRoutes::EnsureSelected(house);
+    return !AITechRoutes::Allows(house,type) || PlaceBuildingIdentity::IsHiddenAIForm(type,house) ? 0x5056C1 : 0;
 }
 
 // GenerateAIBuildList has finished writing BaseNodes. The remaining code only

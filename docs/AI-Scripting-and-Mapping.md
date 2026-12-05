@@ -1,5 +1,59 @@
 # AI Scripting and Mapping
 
+## Country technology routes
+
+AI houses may choose a registered building whitelist once per match:
+
+```ini
+[AITechRoutes]
+0=ArmorRoute
+1=AirRoute
+
+[Americans]
+AI.TechRoutes=ArmorRoute,AirRoute
+AI.TechRouteChances=60%,40%
+
+[ArmorRoute]
+Buildings=GACNST,GAPOWR,GAPILE,GAREFN,GAWEAP,GARADR,GATECH,GAPILL,GACSPH
+
+[AirRoute]
+Buildings=GACNST,GAPOWR,GAPILE,GAREFN,GAWEAP,GARADR,GATECH,GAPILL,GAAIRC
+```
+
+Both country keys default empty (disabled). Lists must correspond by position,
+reference valid registered routes/buildings and total exactly 100%. Raw numbers
+also mean percent; up to six decimal places are supported. Invalid settings
+disable the whole country's policy, with a diagnostic; no normalization. Rules
+and maps overlay present keys. Each AI uses the synchronized scenario RNG once;
+saves preserve the selection. Humans retain their original behavior.
+
+Buildings is a **complete whitelist**, including shared essential buildings and
+upgrades. Members still need native/Ares/Phobos qualifications and payment; it
+does not force AIBuildThis=no types into a plan. PlaceBuilding.Extra alternatives
+inherit a listed main type. Existing, captured, initial and unit-deployed
+buildings are not removed. The route remains fixed after technology loss.
+
+Named conditions can filter unit teams by route, without a marker building:
+
+```ini
+[Conditions]
+0=SelectedArmorRoute
+
+[SelectedArmorRoute]
+Type=TechRoute
+House=Self
+Route=ArmorRoute
+
+[YOUR_AI_TRIGGER_ID]
+Conditions=SelectedArmorRoute
+```
+
+TechRoute also works as a registered Subtype in All/Any/Not groups, with the
+existing House=Self/Enemy/Neutral subjects. Explicit Conditions still replaces
+the native primary predicate: retain additional predicates in the group.
+Disabled/unselected routes fail. Unit production prerequisites are not globally
+changed by this feature.
+
 ## AI defense spacing and temporary defense
 
 ```ini

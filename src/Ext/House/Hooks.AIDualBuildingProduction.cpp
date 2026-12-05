@@ -14,6 +14,7 @@
 #include <Ext/BuildingType/Body.h>
 #include <Ext/Rules/Body.h>
 #include <Misc/AIProduction.h>
+#include <Misc/AITechRoutes.h>
 #include <Interop/Construction.h>
 
 namespace DualBuildingTemp
@@ -53,6 +54,8 @@ namespace DualBuildingTemp
 	inline bool CanPickNode(HouseClass* pHouse, int index)
 	{
 		auto& node = pHouse->Base.BaseNodes.Items[index];
+		if (node.BuildingTypeIndex >= 0 && node.BuildingTypeIndex < BuildingTypeClass::Array.Count
+			&& !AITechRoutes::Allows(pHouse, BuildingTypeClass::Array[node.BuildingTypeIndex])) return false;
 		// This selector replaces Base::GetBaseNode(-1), so it must retain the
 		// policies in our 42EB65 / 42EB8E hooks as well as the native checks.
 		// A virtual building has no physical cell for GetBuildingForNode to find.
@@ -151,6 +154,7 @@ namespace DualBuildingTemp
 	}
 	inline BaseNodeClass* PickAvailableBuildingNode(HouseClass* pHouse)
 	{
+		AITechRoutes::EnsureSelected(pHouse);
 		if(AIConstructionPlanner::Enabled(pHouse))return AIConstructionPlanner::Select(pHouse,AvailableBuildingNode);
 		for(int i=0;i<pHouse->Base.BaseNodes.Count;++i)
 			if(AvailableBuildingNode(pHouse,i))return &pHouse->Base.BaseNodes.Items[i];
@@ -437,6 +441,8 @@ DEFINE_HOOK(0x4FEA3C, HouseClass_AI_BuildingProduction_DispatchDefense, 0xC)
 	enum { AfterDispatch = 0x4FEA48 };
 	GET(HouseClass* const, pThis, EBP);
 	GET_STACK(BaseNodeClass* const, pNode, 0x10);
+	if (pNode && pNode->BuildingTypeIndex >= 0 && pNode->BuildingTypeIndex < BuildingTypeClass::Array.Count
+		&& !AITechRoutes::Allows(pThis, BuildingTypeClass::Array[pNode->BuildingTypeIndex])) return AfterDispatch;
 	if (pNode && pNode->BuildingTypeIndex >= 0 && pNode->BuildingTypeIndex < BuildingTypeClass::Array.Count
 		&& !AIGarrisonDefense::CanStartBuilding(pThis, BuildingTypeClass::Array[pNode->BuildingTypeIndex]))
 		return AfterDispatch;
