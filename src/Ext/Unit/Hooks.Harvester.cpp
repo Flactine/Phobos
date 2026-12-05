@@ -181,7 +181,7 @@ void __fastcall ArrivingRefineryNearBy(UnitClass* pThis, BuildingClass* pDock)
 	}
 	else
 	{
-		auto numPurifier = pOwner->NumOrePurifiers;
+		auto numPurifier = HouseExt::GetEffectiveOrePurifiers(pOwner);
 
 		if (!pOwner->IsHumanPlayer && !SessionClass::IsCampaign())
 			numPurifier = RulesClass::Instance->AIVirtualPurifiers.Items[static_cast<int>(pOwner->AIDifficulty)] + numPurifier;

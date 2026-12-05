@@ -101,6 +101,10 @@ public:
 	ValueableVector<TechnoTypeClass*> FactoryPlant_AllowTypes;
 	ValueableVector<TechnoTypeClass*> FactoryPlant_DisallowTypes;
 	Valueable<int> FactoryPlant_MaxCount;
+	Nullable<bool> SpySat_Powered;
+	Valueable<bool> FactoryPlant_Powered;
+	Valueable<bool> OrePurifier_Powered;
+	static bool HasFacilityPower(const BuildingClass* building);
 
 	Nullable<double> Units_RepairRate;
 	Nullable<int> Units_RepairStep;
@@ -273,6 +277,9 @@ public:
 		, FactoryPlant_AllowTypes {}
 		, FactoryPlant_DisallowTypes {}
 		, FactoryPlant_MaxCount { -1 }
+		, SpySat_Powered {}
+		, FactoryPlant_Powered { false }
+		, OrePurifier_Powered { false }
 		, IsAnimDelayedBurst { true }
 		, AggressiveStance_Exempt { false }
 		, IsDestroyableObstacle { false }

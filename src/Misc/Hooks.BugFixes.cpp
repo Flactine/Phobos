@@ -22,6 +22,9 @@
 
 #include <Utilities/AresHelper.h>
 #include <Utilities/AresFunctions.h>
+#include <Utilities/Patch.h>
+
+#include <cstring>
 
 /*
 	Allow usage of TileSet of 255 and above without making NE-SW broken bridges unrepairable
@@ -700,25 +703,41 @@ DEFINE_HOOK(0x51A996, InfantryClass_PerCellProcess_KillOnImpassable, 0x5)
 // Fixes broken Upgrade logic to allow SpySat=Yes Code=Otamma / Tested DOOM3DGUY
 DEFINE_HOOK(0x508F82, HouseClass_AI_CheckSpySat_IncludeUpgrades, 0x6)
 {
-	enum { AdvanceLoop = 0x508FF6, Continue = 0x508F91 };
+	enum { AdvanceLoop = 0x508FF6, CheckNativePower = 0x508F91, CheckMission = 0x508FE1 };
 
-	GET(BuildingClass const*, pBuilding, ECX);
+	GET(const BuildingClass*, building, ECX);
+	if (!building->IsAlive || building->InLimbo)
+		return AdvanceLoop;
 
-	if (!pBuilding->Type->SpySat)
+	bool hasNativeSource = false;
+	const auto providesSpySat = [&](const BuildingTypeClass* source)
 	{
-		if (pBuilding->UpgradeLevel)
+		if (!source || !source->SpySat)
+			return false;
+
+		const auto& powered = BuildingTypeExt::Fetch(source)->SpySat_Powered;
+		if (!powered.isset())
 		{
-			for (const auto& pUpgrade : pBuilding->Upgrades)
-			{
-				if (pUpgrade && pUpgrade->SpySat)
-					return Continue;
-			}
+			hasNativeSource = true;
+			return false;
 		}
 
-		return AdvanceLoop;
+		return !powered.Get(false) || BuildingTypeExt::HasFacilityPower(building);
+	};
+
+	if (providesSpySat(building->Type))
+		return CheckMission;
+
+	if (building->UpgradeLevel)
+	{
+		for (const auto upgrade : building->Upgrades)
+		{
+			if (providesSpySat(upgrade))
+				return CheckMission;
+		}
 	}
 
-	return Continue;
+	return hasNativeSource ? CheckNativePower : AdvanceLoop;
 }
 
 // BuildingClass_What_Action() - Fix no attack cursor if AG=no projectile on primary
@@ -1189,6 +1208,83 @@ DEFINE_HOOK(0x743664, UnitClass_ReadFromINI_Follower3, 0x6)
 }
 
 #pragma endregion
+
+namespace
+{
+	bool __fastcall IsChronoAttachmentRelative(ObjectClass* occupier, FootClass* moving)
+	{
+		// This only excludes internal teleport damage. Each part keeps its cell
+		// occupation (e.g. front/body/rear making a 1x3 shape); unrelated objects
+		// still reach normal collision handling. Same-cell parts may overlap.
+		const auto techno = abstract_cast<TechnoClass*, true>(occupier);
+		return techno && moving && techno != moving && TechnoExt::AreRelatives(techno, moving);
+	}
+
+	DWORD aresChronoContinue;
+	DWORD aresChronoNext;
+
+	__declspec(naked) void AresChronoSkipAttachmentRelative()
+	{
+		__asm {
+			// Ares caches NextObject before dealing damage, which can remove ESI.
+			mov [esp + 20h], edi
+			pushfd
+			pushad
+			mov ecx, esi
+			// The moving Foot is at entry ESP+14h; PUSHFD/PUSHAD add 24h.
+			mov edx, [esp + 38h]
+			call IsChronoAttachmentRelative
+			test al, al
+			jnz nextObject
+			popad
+			popfd
+			mov eax, [esi]
+			mov ecx, esi
+			jmp [aresChronoContinue]
+
+		nextObject:
+			popad
+			popfd
+			jmp [aresChronoNext]
+		}
+	}
+}
+
+void PatchAresChronoAttachmentRelatives(DWORD loopOffset, DWORD advanceOffset)
+{
+	// Ares 3.0/3.0p1 replace the native occupant loop at 0x718275.
+	// Patch its own loop as well: the native hook below is bypassed by Ares.
+	const DWORD start = AresHelper::AresBaseAddress + loopOffset;
+	const DWORD advance = AresHelper::AresBaseAddress + advanceOffset;
+	const unsigned char loop[] { 0x8B, 0x06, 0x8B, 0xCE, 0x89, 0x7C, 0x24, 0x20, 0xFF, 0x50, 0x2C };
+	const unsigned char next[] { 0x8B, 0xC7, 0x85, 0xFF, 0x74, 0x03, 0x8B, 0x7F, 0x30 };
+	if (std::memcmp(reinterpret_cast<const void*>(start), loop, sizeof(loop))
+		|| std::memcmp(reinterpret_cast<const void*>(advance), next, sizeof(next)))
+	{
+		Debug::LogDeferred("[Attachments] Ares chronoshift occupant loop signature did not match.\n");
+		return;
+	}
+
+	aresChronoContinue = start + 8;
+	aresChronoNext = advance;
+	Patch::Apply_LJMP(start, reinterpret_cast<DWORD>(&AresChronoSkipAttachmentRelative));
+	Debug::LogDeferred("[Attachments] Ares chronoshift attachment collision fix enabled.\n");
+}
+
+DEFINE_HOOK(0x7182DC, TeleportLocomotionClass_MakeRoom_SkipAttachmentRelatives, 0xA)
+{
+	GET(ObjectClass*, occupier, ESI);
+	GET(const LocomotionClass*, locomotor, EBP);
+	return IsChronoAttachmentRelative(occupier, locomotor->LinkedTo) ? 0x71842F : 0;
+}
+
+DEFINE_HOOK(0x7187C1, TeleportLocomotionClass_Unwarp_SkipAttachmentRelatives, 0xA)
+{
+	// Children can reach the destination between MakeRoom and Unwarp.
+	GET(ObjectClass*, occupier, EDI);
+	GET(const LocomotionClass*, locomotor, ESI);
+	return IsChronoAttachmentRelative(occupier, locomotor->LinkedTo) ? 0x71880A : 0;
+}
 
 DEFINE_HOOK(0x7184CE, TeleportLocomotionClass_MakeRoom_GetMovement_CellFix, 0x7)
 {

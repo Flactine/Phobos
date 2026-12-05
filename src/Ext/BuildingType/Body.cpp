@@ -1492,6 +1492,9 @@ void BuildingTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->FactoryPlant_AllowTypes.Read(exINI, pSection, "FactoryPlant.AllowTypes");
 	this->FactoryPlant_DisallowTypes.Read(exINI, pSection, "FactoryPlant.DisallowTypes");
 	this->FactoryPlant_MaxCount.Read(exINI, pSection, "FactoryPlant.MaxCount");
+	this->SpySat_Powered.Read(exINI, pSection, "SpySat.Powered");
+	this->FactoryPlant_Powered.Read(exINI, pSection, "FactoryPlant.Powered");
+	this->OrePurifier_Powered.Read(exINI, pSection, "OrePurifier.Powered");
 
 	this->AggressiveStance_Exempt.Read(exINI, pSection, "AggressiveStance.Exempt");
 
@@ -1862,17 +1865,28 @@ void BuildingTypeExt::Serialize(T& Stm)
 		;
 }
 
+bool BuildingTypeExt::HasFacilityPower(const BuildingClass* building)
+{
+	const auto owner = building->Owner;
+	return owner && owner->HasFullPower() && !owner->PowerBlackoutTimer.HasTimeLeft()
+		&& building->HasPower && building->IsPowerOnline();
+}
+
 void BuildingTypeExt::LoadFromStream(PhobosStreamReader& Stm)
 {
 	PlaceBuildingIdentity::Invalidate();
 	TechnoTypeExt::LoadFromStream(Stm);
 	this->Serialize(Stm);
+	// Earlier saves do not have the optional power settings at the end of this block.
+	if (Stm.HasRemainingData())
+		Stm.Process(this->SpySat_Powered).Process(this->FactoryPlant_Powered).Process(this->OrePurifier_Powered);
 }
 
 void BuildingTypeExt::SaveToStream(PhobosStreamWriter& Stm)
 {
 	TechnoTypeExt::SaveToStream(Stm);
 	this->Serialize(Stm);
+	Stm.Process(this->SpySat_Powered).Process(this->FactoryPlant_Powered).Process(this->OrePurifier_Powered);
 }
 
 bool BuildingTypeExt::LoadGlobals(PhobosStreamReader& Stm)

@@ -48,7 +48,7 @@ void FootExt::UpdateTiberiumEater()
 
 	const int cellCount = static_cast<int>(pEaterType->Cells.size());
 	const int locationZ = pThis->Location.Z;
-	const int numOrePurifiers = pOwner->NumOrePurifiers;
+	const int numOrePurifiers = HouseExt::GetEffectiveOrePurifiers(pOwner);
 	const float cashMultiplier = pEaterType->CashMultiplier;
 	const float purifierBonus = RulesClass::Instance->PurifierBonus;
 	const bool animMove = pEaterType->AnimMove;
