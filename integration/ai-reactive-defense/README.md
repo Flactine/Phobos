@@ -50,8 +50,14 @@ Reference: ra2-decomp house.cpp 507B80/507D70/507F60 (defense candidate lists),
 4FB0E0 (Place_Object), 500850 (Set_Factory); factory.cpp 4C9B20 (AI/payment);
 native acceptance 5069CD..506A38, area 586780 and proximity 50B760.
 No new physical hooks: existing rules, house tick, damage, placement and global
-save/invalidation dispatchers are reused. The two companion exports are
-Phobos_AIReactiveOwnsFactory@4 and Kaleidoscope_ConstructionExternal@12.
+save/invalidation dispatchers are reused. Companion exports are
+Phobos_AIReactiveOwnsFactory@4, Phobos_AIReactiveAllowsConstructionSite@12 and
+Kaleidoscope_ConstructionExternal@12. Core footprint checks consult the same
+spacing policy, including automatic target changes. An accepted temporary site's
+emergency spacing exception is saved with that site and survives core travel;
+it never bypasses terrain or occupancy checks. This prevents a quiet base from
+stranding an already dispatched emergency core solely because the spacing
+exception's initial attack interval expired.
 Missing companion service reports blocked; no private order is started.
 
 Performance diagnostics include bounded events and cumulative scan/site/order/
