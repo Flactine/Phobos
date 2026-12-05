@@ -35,9 +35,9 @@ struct State {
   .Process(Next).Process(LastThreat).Process(UnderAttackUntil).Process(Search).Process(Product).Process(ReadySince).Process(Responded).Process(Known).Process(Bypassed).Success();}
 };
 struct Temporary {
- BuildingClass* Building=nullptr;HouseClass* Owner=nullptr;FootClass* Target=nullptr;int LastThreat=0;bool Activated=false;
- bool Load(PhobosStreamReader& s,bool){return s.Process(Building,true).Process(Owner,true).Process(Target,true).Process(LastThreat).Process(Activated).Success();}
- bool Save(PhobosStreamWriter& s) const{return s.Process(Building).Process(Owner).Process(Target).Process(LastThreat).Process(Activated).Success();}
+ BuildingClass* Building=nullptr;HouseClass* Owner=nullptr;FootClass* Target=nullptr;int LastThreat=0;bool Activated=false,SpacingExempt=false;
+ bool Load(PhobosStreamReader& s,bool){return s.Process(Building,true).Process(Owner,true).Process(Target,true).Process(LastThreat).Process(Activated).Process(SpacingExempt).Success();}
+ bool Save(PhobosStreamWriter& s) const{return s.Process(Building).Process(Owner).Process(Target).Process(LastThreat).Process(Activated).Process(SpacingExempt).Success();}
 };
 struct Motion {CoordStruct At{};int Frame=0;};
 std::map<int,State> States;
@@ -87,17 +87,20 @@ bool NearBase(State& s,CoordStruct at,CoordStruct* anchor=nullptr){
  }
  return found;
 }
-void RegisterTemporary(BuildingClass* b,State& s){
- if(!b || b->Owner!=s.Owner || std::any_of(Towers.begin(),Towers.end(),[&](const auto& p){return p.Building==b;}))return;
- if(MinSpacing(b->Type)>0 && TooClose(s.Owner,b->Type,b->GetMapCoords(),b))s.Bypassed.emplace_back(b->Type->ID);
- Towers.push_back({b,s.Owner,s.Target,Now(),false});Trace("temporary-reserved",s.Owner,b->Type);
+void RegisterTemporary(BuildingClass* b,State& s,bool exempt=false){
+ if(!b || b->Owner!=s.Owner)return;
+ for(auto& p:Towers)if(p.Building==b){p.SpacingExempt|=exempt;return;}
+ Towers.push_back({b,s.Owner,s.Target,Now(),false,exempt});Trace("temporary-reserved",s.Owner,b->Type);
 }
 void ReviewEmergency(State& s){
  if(s.UnderAttackUntil<=Now())return;
  for(auto* b:s.Owner->Buildings)if(Live(b)){
   const auto id=unsigned(b->UniqueID);if(std::binary_search(s.Known.begin(),s.Known.end(),id))continue;
   s.Known.insert(std::lower_bound(s.Known.begin(),s.Known.end(),id),id);
-  if(MinSpacing(b->Type)>0 && TooClose(s.Owner,b->Type,b->GetMapCoords(),b))RegisterTemporary(b,s);
+  if(MinSpacing(b->Type)>0 && TooClose(s.Owner,b->Type,b->GetMapCoords(),b)){
+   RegisterTemporary(b,s,true);
+   if(std::find(s.Bypassed.begin(),s.Bypassed.end(),b->Type->ID)==s.Bypassed.end())s.Bypassed.emplace_back(b->Type->ID);
+  }
  }
 }
 bool Funds(State& s,int cost){return s.Owner->HasFullPower() && s.Owner->Available_Money()>=cost
@@ -175,15 +178,17 @@ void Work(State& s){
   CellStruct at=CellClass::Coord2Cell(anchor);at.X+=short(x);at.Y+=short(y);
   if(!Site(s,at))continue;
   auto* reserved=reinterpret_cast<BuildingClass*>(ConstructionInterop::ExternalFactory(s.Factory,4));
-  RegisterTemporary(reserved,s);
+  const bool exempt=s.UnderAttackUntil>Now() && TooClose(s.Owner,s.Type,at);
+  RegisterTemporary(reserved,s,exempt);
   const auto oldTarget=s.Target;const int main=s.Owner->ProducingBuildingTypeIndex;
   const bool success=ConstructionInterop::ExternalFactory(s.Factory,2,&at)!=0;
   s.Owner->ProducingBuildingTypeIndex=main;
   if(success){
+   if(exempt && s.Type && std::find(s.Bypassed.begin(),s.Bypassed.end(),s.Type->ID)==s.Bypassed.end())s.Bypassed.emplace_back(s.Type->ID);
    s.Target=oldTarget;
    for(auto* b:s.Owner->Buildings)if(Live(b) && (b->UniqueID==s.Product
-    || (b->GetMapCoords()==at && s.Type && PlaceBuildingIdentity::Matches(b->Type,s.Type)))){RegisterTemporary(b,s);break;}
-   if(s.Factory)RegisterTemporary(reinterpret_cast<BuildingClass*>(ConstructionInterop::ExternalFactory(s.Factory,4)),s);
+    || (b->GetMapCoords()==at && s.Type && PlaceBuildingIdentity::Matches(b->Type,s.Type)))){RegisterTemporary(b,s,exempt);break;}
+   if(s.Factory)RegisterTemporary(reinterpret_cast<BuildingClass*>(ConstructionInterop::ExternalFactory(s.Factory,4)),s,exempt);
    // Place_Object may already delete the native factory through Detach.
    if(s.Factory && ConstructionInterop::FactoryState(s.Factory)==2)return;
    Cancel(s);return;
@@ -293,3 +298,11 @@ bool AIReactiveDefense::LoadGlobals(PhobosStreamReader& s){
 }
 
 DEFINE_EXPORT(unsigned, Phobos_AIReactiveOwnsFactory, const FactoryClass* factory) {return AIReactiveDefense::OwnsFactory(const_cast<FactoryClass*>(factory))?1u:0u;}
+
+DEFINE_EXPORT(unsigned, Phobos_AIReactiveAllowsConstructionSite, const BuildingClass* site, const BuildingTypeClass* type, const CellStruct* cell) {
+ if(Phobos::IsLoadingSaveGame || !site || !cell || !type)return 1;
+ // An already accepted emergency order keeps its spacing exception while
+ // its core travels. Physical terrain/occupancy checks remain with the core.
+ for(const auto& p:Towers)if(p.Building==site && p.Owner==site->Owner && !p.Activated && p.SpacingExempt)return 1;
+ return AIReactiveDefense::AllowsSite(site->Owner,const_cast<BuildingTypeClass*>(type),*cell)?1u:0u;
+}
