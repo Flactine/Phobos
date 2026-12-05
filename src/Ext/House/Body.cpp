@@ -746,6 +746,81 @@ int HouseExt::GetFactoryCountWithoutNonMFB(AbstractType rtti, bool isNaval) cons
 	return Math::max(count, 0);
 }
 
+namespace
+{
+	bool FactoryPlantHasPower(const BuildingClass* building, const BuildingTypeExt* typeExt)
+	{
+		return !typeExt->FactoryPlant_Powered || BuildingTypeExt::HasFacilityPower(building);
+	}
+
+	float FactoryPlantBonus(const BuildingTypeClass* plant, const TechnoTypeClass* product)
+	{
+		switch (product->WhatAmI())
+		{
+		case AbstractType::BuildingType:
+			return static_cast<const BuildingTypeClass*>(product)->BuildCat == BuildCat::Combat
+				? plant->DefensesCostBonus : plant->BuildingsCostBonus;
+		case AbstractType::AircraftType:
+			return plant->AircraftCostBonus;
+		case AbstractType::InfantryType:
+			return plant->InfantryCostBonus;
+		case AbstractType::UnitType:
+			return plant->UnitsCostBonus;
+		default:
+			return 1.0f;
+		}
+	}
+}
+
+int HouseExt::GetEffectiveOrePurifiers(const HouseClass* house)
+{
+	int count = house->NumOrePurifiers;
+	if (count <= 0)
+		return count;
+
+	for (const auto building : house->Buildings)
+	{
+		if (building && building->Type->OrePurifier
+			&& BuildingTypeExt::Fetch(building->Type)->OrePurifier_Powered
+			&& !BuildingTypeExt::HasFacilityPower(building))
+		{
+			if (--count == 0)
+				break;
+		}
+	}
+
+	return count;
+}
+
+float HouseExt::GetPoweredFactoryPlantMult(TechnoTypeClass* type, float nativeMult) const
+{
+	const auto& plants = this->OwnerObject()->FactoryPlants;
+	const auto anyOffline = std::any_of(plants.begin(), plants.end(), [](const auto plant)
+	{
+		return !FactoryPlantHasPower(plant, BuildingTypeExt::Fetch(plant->Type));
+	});
+	if (!anyOffline)
+		return nativeMult;
+
+	float mult = 1.0f;
+	std::unordered_map<int, int> counts;
+	for (const auto plant : plants)
+	{
+		const auto plantType = plant->Type;
+		const auto plantExt = BuildingTypeExt::Fetch(plantType);
+		if (!FactoryPlantHasPower(plant, plantExt))
+			continue;
+
+		const int maxCount = plantExt->FactoryPlant_MaxCount;
+		if (maxCount >= 0 && counts[plantType->ArrayIndex]++ >= maxCount)
+			continue;
+
+		mult *= FactoryPlantBonus(plantType, type);
+	}
+
+	return mult;
+}
+
 float HouseExt::GetRestrictedFactoryPlantMult(TechnoTypeClass* pTechnoType) const
 {
 	float mult = 1.0f;
@@ -756,6 +831,9 @@ float HouseExt::GetRestrictedFactoryPlantMult(TechnoTypeClass* pTechnoType) cons
 	{
 		auto const pType = pBuilding->Type;
 		auto const pTypeExt = BuildingTypeExt::Fetch(pType);
+		if (!FactoryPlantHasPower(pBuilding, pTypeExt))
+			continue;
+
 		const int max = pTypeExt->FactoryPlant_MaxCount;
 
 		if (max > -1 && counts[pType->ArrayIndex] >= max)
@@ -768,30 +846,7 @@ float HouseExt::GetRestrictedFactoryPlantMult(TechnoTypeClass* pTechnoType) cons
 			continue;
 
 		counts[pType->ArrayIndex]++;
-		float currentMult = 1.0f;
-
-		switch (pTechnoType->WhatAmI())
-		{
-		case AbstractType::BuildingType:
-			if (((BuildingTypeClass*)pTechnoType)->BuildCat == BuildCat::Combat)
-				currentMult = pType->DefensesCostBonus;
-			else
-				currentMult = pType->BuildingsCostBonus;
-			break;
-		case AbstractType::AircraftType:
-			currentMult = pType->AircraftCostBonus;
-			break;
-		case AbstractType::InfantryType:
-			currentMult = pType->InfantryCostBonus;
-			break;
-		case AbstractType::UnitType:
-			currentMult = pType->UnitsCostBonus;
-			break;
-		default:
-			break;
-		}
-
-		mult *= currentMult;
+		mult *= FactoryPlantBonus(pType, pTechnoType);
 	}
 
 	return 1.0f - ((1.0f - mult) * pTechnoTypeExt->FactoryPlant_Multiplier);

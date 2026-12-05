@@ -32,9 +32,11 @@ decltype(AresFunctions::_SWTypeExtMapFind) AresFunctions::_SWTypeExtMapFind = nu
 
 void Apply_Ares3_0_Patches();
 void Apply_Ares3_0p1_Patches();
+void PatchAresChronoAttachmentRelatives(DWORD loopOffset, DWORD advanceOffset);
 
 void AresFunctions::InitAres3_0()
 {
+	PatchAresChronoAttachmentRelatives(0x4BA10, 0x4BB01);
 	NOTE_ARES_FUN(ConvertTypeTo, 0x43650);
 
 	NOTE_ARES_FUN(CreateAresEBolt, 0x550F0);
@@ -92,6 +94,7 @@ void AresFunctions::InitAres3_0()
 
 void AresFunctions::InitAres3_0p1()
 {
+	PatchAresChronoAttachmentRelatives(0x4C670, 0x4C761);
 	NOTE_ARES_FUN(ConvertTypeTo, 0x44130);
 
 	NOTE_ARES_FUN(CreateAresEBolt, 0x55DA0);

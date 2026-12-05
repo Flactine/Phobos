@@ -108,6 +108,7 @@ DEFINE_HOOK(0x711F39, TechnoTypeClass_CostOf_FactoryPlant, 0x8)
 	REF_STACK(float, mult, STACK_OFFSET(0x10, -0x8));
 
 	auto const pHouseExt = HouseExt::Fetch(pHouse);
+	mult = pHouseExt->GetPoweredFactoryPlantMult(pThis, mult);
 
 	if (pHouseExt->RestrictedFactoryPlants.size() > 0)
 		mult *= pHouseExt->GetRestrictedFactoryPlantMult(pThis);
@@ -122,6 +123,7 @@ DEFINE_HOOK(0x711FDF, TechnoTypeClass_RefundAmount_FactoryPlant, 0x8)
 	REF_STACK(float, mult, STACK_OFFSET(0x10, -0x4));
 
 	auto const pHouseExt = HouseExt::Fetch(pHouse);
+	mult = pHouseExt->GetPoweredFactoryPlantMult(pThis, mult);
 
 	if (pHouseExt->RestrictedFactoryPlants.size() > 0)
 		mult *= pHouseExt->GetRestrictedFactoryPlantMult(pThis);

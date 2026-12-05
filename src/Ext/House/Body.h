@@ -209,6 +209,8 @@ public:
 	int CountOwnedPresentAndLimboed(TechnoTypeClass* pTechnoType) const;
 	void UpdateNonMFBFactoryCounts(AbstractType rtti, bool remove, bool isNaval);
 	int GetFactoryCountWithoutNonMFB(AbstractType rtti, bool isNaval) const;
+	static int GetEffectiveOrePurifiers(const HouseClass* house);
+	float GetPoweredFactoryPlantMult(TechnoTypeClass* type, float nativeMult) const;
 	float GetRestrictedFactoryPlantMult(TechnoTypeClass* pTechnoType) const;
 
 	int GetForceEnemyIndex();

@@ -1,5 +1,6 @@
 ﻿#include "Body.h"
 
+#include <Ext/House/Body.h>
 #include <Misc/FlyingStrings.h>
 
 // The method of calculating the income is subject to each specific situation,
@@ -17,7 +18,8 @@ DEFINE_HOOK(0x73E3DB, UnitClass_Mission_Unload_NoteBalanceBefore, 0x6)
 	GET(HouseClass* const, pHouse, EBX); // this is the house of the refinery, not the harvester
 	// GET(BuildingClass* const, pDock, EDI);
 	OwnerBalanceBefore::HarversterUnloads = pHouse->Available_Money();// Available_Money takes silos into account
-	return 0;
+	R->EAX(HouseExt::GetEffectiveOrePurifiers(pHouse));
+	return 0x73E3E1;
 }
 
 DEFINE_HOOK(0x73E4D0, UnitClass_Mission_Unload_CheckBalanceAfter, 0xA)
@@ -38,6 +40,13 @@ DEFINE_HOOK(0x522D50, InfantryClass_SlaveGiveMoney_RecordBalanceBefore, 0x5)
 	GET_STACK(TechnoClass* const, slaveMiner, 0x4);
 	OwnerBalanceBefore::SlaveComesBack = slaveMiner->Owner->Available_Money();
 	return 0;
+}
+
+DEFINE_HOOK(0x522D81, InfantryClass_SlaveGiveMoney_PoweredOrePurifiers, 0x6)
+{
+	GET(const HouseClass*, house, EDI);
+	R->EAX(HouseExt::GetEffectiveOrePurifiers(house));
+	return 0x522D87;
 }
 
 DEFINE_HOOK(0x522E4F, InfantryClass_SlaveGiveMoney_CheckBalanceAfter, 0x6)
