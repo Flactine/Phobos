@@ -341,7 +341,7 @@ public:
 	ValueableVector<int> InitialDelays;
 	ValueableVector<int> RecreationDelays;
 
-	void LoadFromINI(CCINIClass* pINI, const char* pSection);
+	void LoadFromINI(CCINIClass* pINI, const char* pSection, const char* pPrefix = "AttachEffect.");
 	bool Load(PhobosStreamReader& stm, bool registerForChange);
 	bool Save(PhobosStreamWriter& stm) const;
 

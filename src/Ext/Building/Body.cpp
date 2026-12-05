@@ -328,6 +328,17 @@ bool BuildingExt::HandleInfiltrate(HouseClass* pInfiltratorHouse, int moneybefor
 			*reinterpret_cast<int*>(reinterpret_cast<char*>(this->OwnerObject()->align_154) + 168) += pVictimHouse->Available_Money() - moneybefore;
 	}
 
+	if (pInfiltratorHouse != pVictimHouse)
+	{
+		// The infiltrator is only known as a house here, so the effects are owned and sourced
+		// by the infiltrated building itself. This keeps every infiltration of the same building
+		// on the same cumulative source.
+		auto const& attachEffects = pTypeExt->SpyEffect_AttachEffects;
+		AttachEffectClass::Attach(pThis, pVictimHouse, pThis, pThis, attachEffects);
+		AttachEffectClass::Detach(pThis, attachEffects);
+		AttachEffectClass::DetachByGroups(pThis, attachEffects);
+	}
+
 	if (!pTypeExt->SpyEffect_Custom)
 		return false;
 

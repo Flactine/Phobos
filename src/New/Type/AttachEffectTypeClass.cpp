@@ -620,24 +620,31 @@ namespace detail
 
 // AEAttachInfoTypeClass
 
-void AEAttachInfoTypeClass::LoadFromINI(CCINIClass* pINI, const char* pSection)
+void AEAttachInfoTypeClass::LoadFromINI(CCINIClass* pINI, const char* pSection, const char* pPrefix)
 {
 	INI_EX exINI(pINI);
+	char keyBuffer[0x80];
 
-	this->AttachTypes.Read(exINI, pSection, "AttachEffect.AttachTypes");
-	this->CumulativeSourceMaxCount.Read(exINI, pSection, "AttachEffect.CumulativeSourceMaxCount");
-	this->CumulativeRefreshAll.Read(exINI, pSection, "AttachEffect.CumulativeRefreshAll");
-	this->CumulativeRefreshAll_OnAttach.Read(exINI, pSection, "AttachEffect.CumulativeRefreshAll.OnAttach");
-	this->CumulativeRefreshSameSourceOnly.Read(exINI, pSection, "AttachEffect.CumulativeRefreshSameSourceOnly");
-	this->ReplaceLongerDuration.Read(exINI, pSection, "AttachEffect.ReplaceLongerDuration");
-	this->RemoveTypes.Read(exINI, pSection, "AttachEffect.RemoveTypes");
-	exINI.ParseStringList(this->RemoveGroups, pSection, "AttachEffect.RemoveGroups");
-	this->CumulativeRemoveMinCounts.Read(exINI, pSection, "AttachEffect.CumulativeRemoveMinCounts");
-	this->CumulativeRemoveMaxCounts.Read(exINI, pSection, "AttachEffect.CumulativeRemoveMaxCounts");
-	this->DurationOverrides.Read(exINI, pSection, "AttachEffect.DurationOverrides");
-	this->Delays.Read(exINI, pSection, "AttachEffect.Delays");
-	this->InitialDelays.Read(exINI, pSection, "AttachEffect.InitialDelays");
-	this->RecreationDelays.Read(exINI, pSection, "AttachEffect.RecreationDelays");
+	auto readKey = [&keyBuffer, pPrefix](const char* pSuffix) -> const char*
+	{
+		_snprintf_s(keyBuffer, sizeof(keyBuffer), "%s%s", pPrefix, pSuffix);
+		return keyBuffer;
+	};
+
+	this->AttachTypes.Read(exINI, pSection, readKey("AttachTypes"));
+	this->CumulativeSourceMaxCount.Read(exINI, pSection, readKey("CumulativeSourceMaxCount"));
+	this->CumulativeRefreshAll.Read(exINI, pSection, readKey("CumulativeRefreshAll"));
+	this->CumulativeRefreshAll_OnAttach.Read(exINI, pSection, readKey("CumulativeRefreshAll.OnAttach"));
+	this->CumulativeRefreshSameSourceOnly.Read(exINI, pSection, readKey("CumulativeRefreshSameSourceOnly"));
+	this->ReplaceLongerDuration.Read(exINI, pSection, readKey("ReplaceLongerDuration"));
+	this->RemoveTypes.Read(exINI, pSection, readKey("RemoveTypes"));
+	exINI.ParseStringList(this->RemoveGroups, pSection, readKey("RemoveGroups"));
+	this->CumulativeRemoveMinCounts.Read(exINI, pSection, readKey("CumulativeRemoveMinCounts"));
+	this->CumulativeRemoveMaxCounts.Read(exINI, pSection, readKey("CumulativeRemoveMaxCounts"));
+	this->DurationOverrides.Read(exINI, pSection, readKey("DurationOverrides"));
+	this->Delays.Read(exINI, pSection, readKey("Delays"));
+	this->InitialDelays.Read(exINI, pSection, readKey("InitialDelays"));
+	this->RecreationDelays.Read(exINI, pSection, readKey("RecreationDelays"));
 }
 
 AEAttachParams AEAttachInfoTypeClass::GetAttachParams(unsigned int index, bool hasDelay) const
