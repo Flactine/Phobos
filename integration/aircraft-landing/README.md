@@ -44,6 +44,16 @@ aircraft scans or per-frame log spam. These snapshots prove handoff was reached,
 not that native parking completed. Any remaining failure needs the new session's
 states; prior logs did not capture these landing states.
 
+Revision 4 fixes a diagnostic-only destructor fault. Native Aircraft destruction
+at 414080 clears Class/Type before both late extension-removal hooks at 4141FA
+and 41426D. The old removal observer formatted Type->ID (null + 24h), causing an
+AV in strnlen. Store the fixed-size type ID and last live mission/status/dock
+sample when starting/updating a trace. Removal reads only the base object's
+still-live UniqueID to locate that record, logs cached values with
+removal-state=last-live-sample, then erases it before any height, locomotion,
+landing-altitude or type query. Diagnostic traces remain transient and unsaved;
+no movement, landing, destruction or extension-release order is changed.
+
 Existing Ares HunterSeeker hook shares 4CF3D0/7 and is retained; no new physical
 hooks or persistent fields. Compare actual foreign hook/patch records. Build and
 privacy checks are required, with in-game ORCA/multi-pad return and command

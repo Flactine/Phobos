@@ -6,6 +6,7 @@
 #include <Misc/AIGarrisonDefense.h>
 #include <Misc/AIMapAdaptation.h>
 #include <Interop/RadiationPerformance.h>
+#include <Interop/NavigationPerformance.h>
 
 #include <cmath>
 #include <Misc/BuildRange.h>
@@ -47,6 +48,7 @@ void RulesExt::Remove(RulesClass* pThis)
 void RulesExt::LoadFromINIFile(RulesClass* pThis, CCINIClass* pINI)
 {
 	RadiationPerformance::Configure();
+	NavigationPerformance::Configure();
 	Data->LoadFromINI(pINI);
 
 	for (const auto pTib : TiberiumClass::Array)

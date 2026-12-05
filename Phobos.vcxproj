@@ -148,6 +148,8 @@
     <ClCompile Include="src\Misc\AITriggerScheduler.cpp" />
     <ClCompile Include="src\Misc\AIGarrisonDefense.cpp" />
     <ClCompile Include="src\Misc\AIMapAdaptation.cpp" />
+    <ClCompile Include="src\Misc\Pathfinding.cpp" />
+    <ClCompile Include="src\Misc\BridgeLookup.cpp" />
     <ClCompile Include="src\Ext\Unit\Hooks.AutoRepair.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.AIPower.cpp" />
     <ClCompile Include="src\Ext\House\Hooks.cpp" />

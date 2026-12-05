@@ -1645,6 +1645,7 @@ void BuildingTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 		this->SpyEffect_InfiltratorSuperWeapon.Read(exINI, pSection, "SpyEffect.InfiltratorSuperWeapon");
 	}
 	this->SpyEffect_RadarJamDuration.Read(exINI, pSection, "SpyEffect.RadarJamDuration");
+	this->SpyEffect_AttachEffects.LoadFromINI(pINI, pSection, "SpyEffect.AttachEffect.");
 
 	if (pThis->MaxNumberOccupants > 10)
 	{
@@ -1745,6 +1746,7 @@ void BuildingTypeExt::Serialize(T& Stm)
 		.Process(this->SpyEffect_VictimSuperWeapon)
 		.Process(this->SpyEffect_InfiltratorSuperWeapon)
 		.Process(this->SpyEffect_RadarJamDuration)
+		.Process(this->SpyEffect_AttachEffects)
 		.Process(this->ConsideredVehicle)
 		.Process(this->ZShapePointMove_OnBuildup)
 		.Process(this->SellBuildupLength)

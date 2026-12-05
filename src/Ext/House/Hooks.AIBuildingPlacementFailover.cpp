@@ -246,14 +246,32 @@ DEFINE_HOOK(0x4501CB, BuildingClass_UpdateFactory_BusyPlacement, 0x5)
 {
     auto* builder = R->ESI<BuildingClass*>();
     auto* house = builder->Owner;
-    if (!FailureEnabled(house)) return 0;
     auto* product = abstract_cast<BuildingClass*>(R->EDI<TechnoClass*>());
-    AIProduction::TracePlacement(builder, product, nullptr, CellStruct::Empty, "factory-busy");
+    if (FailureEnabled(house))
+        AIProduction::TracePlacement(builder, product, nullptr, CellStruct::Empty, "factory-busy");
     // Kaleidoscope's accepted construction site returns Busy while already on
     // the map. It is not a failed placement; never abandon that live site.
     if (!product || !product->InLimbo) return 0;
-    // Exact-node retry enforcement runs in the shared 4451F8 entry. Never
-    // re-resolve by type here after native code may have deleted that node.
+    // A resumable search can return Busy from 44501E/445614 without ever
+    // reaching 4451F8. Start/check the SAME product deadline at this common
+    // retry exit too, otherwise the advertised placement timeout misses it.
+    // Do not cancel an accepted PlaceFirst site or a dispatched Core.
+    auto* factory=builder->Factory;
+    if(factory && factory->Object==product && factory->IsDone()
+        && AIConstructionPlanner::Manages(house,product->Type)
+        && ConstructionInterop::FactoryState(factory)!=2
+        && AIMapAdaptation::PaidPlacementExpired(house,product->UniqueID,false)) {
+        const int type=product->Type->ArrayIndex;
+        AIMapAdaptation::DeferPaid(house,type);
+        AIConstructionPlanner::Defer(house,type,"factory-retry-placement-timeout");
+        AIProduction::TracePlacement(builder,product,nullptr,CellStruct::Empty,"factory-retry-placement-timeout");
+        if(house->ProducingBuildingTypeIndex==type)house->ProducingBuildingTypeIndex=-1;
+        // 4501FF is the original Failed branch: AbandonProduction refunds,
+        // destroys the limbo product and retires this exact factory once.
+        // EDI still holds the product here, before native code reuses it for
+        // the retry timer. No post-call node lookup or live-site teardown.
+        return 0x4501FF;
+    }
     return 0;
 }
 
