@@ -1,6 +1,7 @@
 #include <Misc/AIReactiveDefense.h>
 #include <Phobos.h>
 #include <Misc/AITechRoutes.h>
+#include <Misc/AIBaseGrowth.h>
 #include <Misc/LightConvFix.h>
 #include <Misc/BuildRange.h>
 #include <Misc/BridgeLookup.h>
@@ -352,7 +353,8 @@ using PhobosTypeRegistry = TypeRegistry <
 	AIGarrisonDefense,
 	AIMapAdaptation,
 	AIReactiveDefense,
-	AITechRoutes
+	AITechRoutes,
+	AIBaseGrowth
 	// other classes
 > ;
 
@@ -447,7 +449,7 @@ DEFINE_HOOK(0x67F7C8, LoadGame_Phobos_End, 0x5)
 
 // Private stream-layout revision; it is independent of the public Recloud
 // version. Team review/dispatch state must not be decoded as an older layout.
-constexpr int ConstructionSaveLayoutOffset=0x09000000;
+constexpr int ConstructionSaveLayoutOffset=0x0A000000;
 DEFINE_HOOK(0x67D04E, GameSave_SavegameInformation, 0x7)
 {
 	REF_STACK(SavegameInformation, Info, STACK_OFFSET(0x4A4, -0x3F4));

@@ -53,6 +53,7 @@ public:
 	static bool SimpleDeployerAllowedToDeploy(UnitClass* pThis, bool defaultValue, bool alwaysCheckLandTypes);
 	static bool CanDeployIntoBuilding(UnitClass* pThis, bool noDeploysIntoDefaultValue = false);
 	static BuildingTypeClass* GetDeployBuildingType(UnitClass* pThis);
+	static BuildingTypeClass* ResolveDeployBuildingType(BuildingTypeClass* type,CellClass* cell);
 	static UnitTypeClass* GetUnitTypeExtra(UnitClass* pUnit, UnitTypeExt* pData);
 
 	UnitClass* OwnerObject() const

@@ -150,6 +150,7 @@
     <ClCompile Include="src\Misc\AIMapAdaptation.cpp" />
     <ClCompile Include="src\Misc\AIReactiveDefense.cpp" />
     <ClCompile Include="src\Misc\AITechRoutes.cpp" />
+    <ClCompile Include="src\Misc\AIBaseGrowth.cpp" />
     <ClCompile Include="src\Misc\Pathfinding.cpp" />
     <ClCompile Include="src\Misc\BridgeLookup.cpp" />
     <ClCompile Include="src\Ext\Unit\Hooks.AutoRepair.cpp" />
@@ -650,6 +651,7 @@
     <ClInclude Include="src\Misc\AIMapAdaptation.h" />
     <ClInclude Include="src\Misc\AIReactiveDefense.h" />
     <ClInclude Include="src\Misc\AITechRoutes.h" />
+    <ClInclude Include="src\Misc\AIBaseGrowth.h" />
     <ClInclude Include="src\Misc\SHPScale.h" />
     <ClInclude Include="src\Misc\PlaceBuildingIdentity.h" />
     <ClInclude Include="src\Utilities\AresFunctions.h" />

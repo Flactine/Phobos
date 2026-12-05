@@ -1,6 +1,7 @@
 ﻿#include <Misc/AIReactiveDefense.h>
 #include "Body.h"
 #include <Misc/AITechRoutes.h>
+#include <Misc/AIBaseGrowth.h>
 
 #include <Ext/Aircraft/Body.h>
 #include <Ext/Scenario/Body.h>
@@ -757,6 +758,7 @@ DEFINE_HOOK(0x4F8440, HouseCLass_Update_SpyEffectRadarJam, 0x5)
 {
 	GET(HouseClass*, pThis, ECX);
 	AITechRoutes::EnsureSelected(pThis);
+	AIBaseGrowth::Tick();
 	AIGarrisonDefense::Tick();
 	AIMapAdaptation::Tick();
 	AIReactiveDefense::Tick();

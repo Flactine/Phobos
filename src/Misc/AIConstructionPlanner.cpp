@@ -1,5 +1,6 @@
 #include "AIConstructionPlanner.h"
 #include "AIMapAdaptation.h"
+#include "AIBaseGrowth.h"
 #include <Ext/House/Body.h>
 #include <Ext/Rules/Body.h>
 #include <Ext/BuildingType/Body.h>
@@ -39,7 +40,7 @@ void SyncSpace(HouseClass* house) {
 }
 bool Special(BuildingTypeClass* type) {
     const auto* ext=BuildingTypeExt::Fetch(type);
-    return type->Naval || type->Wall || type->ToOverlay || type->PlaceAnywhere || type->CloakGenerator
+    return type->Wall || type->ToOverlay || type->PlaceAnywhere || type->CloakGenerator
         || type->PowersUpBuilding[0] || !ext->PowersUp_Buildings.empty() || ext->LimboBuild;
 }
 bool Owned(BuildingClass* building,HouseClass* house) {
@@ -141,12 +142,25 @@ bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spaci
     using Proximity=bool(__thiscall*)(HouseClass*,BuildingTypeClass*,CellStruct*);
     // Exact native acceptance interfaces from 5069CD..506A38; never replace
     // legal foundations, ownership proximity or height with our layout score.
+    const int level=AIBaseGrowth::PlacementLevel(house,at,center?int(center->Level):int(target->Level));
+    if(type->Naval) {
+        if(!target->IsClearToMove(SpeedType::Float,true,true,-1,MovementZone::Normal,-1,target->ContainsBridge()))return false;
+        bool withinNavalRange=false;
+        // Native naval placement uses AINavalYardAdjacency. An explicitly
+        // expanded base may use its own yard rather than only ConYards[0].
+        for(auto* yard:house->ConYards)if(Owned(yard,house)) {
+            const double range=RulesClass::Instance->AINavalYardAdjacency*256.0;
+            if(target->GetCoords().DistanceFrom(yard->GetCoords())<=range){withinNavalRange=true;break;}
+        }
+        if(!withinNavalRange)return false;
+    }
     if(!reinterpret_cast<Area>(0x586780)(&map,&rectangle,house->ArrayIndex)
-        || !type->CanCreateHere(at,house) || (center && std::abs(int(center->Level)-int(target->Level))>=3)
-        || !reinterpret_cast<Proximity>(0x50B760)(house,type,&at))return false;
+        || !type->CanCreateHere(at,house) || (!type->Naval && std::abs(level-int(target->Level))>=3)
+        || (!type->Naval && !reinterpret_cast<Proximity>(0x50B760)(house,type,&at)))return false;
     return KeepsProductionAccess(house,at,w,h);
 }
 int Spacing(BuildingTypeClass* type,int stage) {
+    if(type->Naval)return 1; // Native Nearby_Location reserves width/height +2.
     const int base=std::max(0,RulesClass::Instance->AIBaseSpacing);
     const int extra=int(type->ProtectWithWall || type->WantsExtraSpace);
     if(!RulesExt::Global()->AIBuildingPlannerCompact || stage==0)return base+extra;
@@ -258,11 +272,13 @@ AIConstructionPlanner::SiteResult AIConstructionPlanner::FindSite(HouseClass* ho
         search.RetryFrame=Unsorted::CurrentFrame+RulesExt::Global()->AIBuildingPlannerRetryDelay.Get();
         if(Candidate(house,type,search.RetryCell,Spacing(type,Stages()-1))) {
             result=search.RetryCell;search.RetryCell=CellStruct::Empty;search.Result=SiteResult::Found;
+            AIBaseGrowth::SiteRecovered(house,type);
             Trace(house,type,"blocked-site-recovered",result);return SiteResult::Found;
         }
     }
     while(ext->AIConstructionBudget>0) {
         if(search.Radius>RadiusLimit) {
+            AIBaseGrowth::NoLocalSpace(house,type);
             search.Stage=search.Anchor=search.Offset=search.Radius=search.Ring=search.Checked=0;
             Defer(house,type->ArrayIndex,"no-layout-this-pass");return SiteResult::Deferred;
         }
@@ -271,6 +287,7 @@ AIConstructionPlanner::SiteResult AIConstructionPlanner::FindSite(HouseClass* ho
         --ext->AIConstructionBudget;++search.Checked;
         if(Candidate(house,type,at,spacing)) {
             result=at;search.Checked=0;search.Result=SiteResult::Found;
+            AIBaseGrowth::SiteRecovered(house,type);
             Trace(house,type,"site-selected",at,spacing);return SiteResult::Found;
         }
         if(search.Checked>=MaxPassChecks) {
@@ -340,7 +357,8 @@ BaseNodeClass* AIConstructionPlanner::Select(HouseClass* house,bool(*eligible)(H
         if(status==SiteResult::Found){node.MapCoords=site;Trace(house,type,"demand-selected",site,priority);return &node;}
         if(status==SiteResult::Pending)return nullptr;
     }
-    state->AIConstructionReviewFrame=Unsorted::CurrentFrame+60;
+    const bool added=AIBaseGrowth::Refill(house);
+    state->AIConstructionReviewFrame=Unsorted::CurrentFrame+(added?1:60);
     return nullptr;
 }
 void AIConstructionPlanner::ReportConfig() {

@@ -1,5 +1,41 @@
 # AI Scripting and Mapping
 
+## Idle construction and expansion
+
+With `AI.BuildingPlanner=yes`, an idle automatic base plan can supplement
+superweapon structures, followed by war factories, airfields, barracks and naval
+yards. Desired counts are the difficulty's `max(1,AIBuildCounts) + max(0,AIExtraCounts)`
+(defaults 1+0), rather than the original randomly selected extra count. Normal
+eligibility, route whitelists, costs and pending native/Core/PlaceFirst orders
+still apply. Existing work is retained and duplicate paid/in-transit work counts
+toward the target.
+
+```ini
+[AI]
+AI.BuildingPlanner=yes
+AI.BuildingPlanner.Expand=yes                 ; Only effective with the planner
+AI.BuildingPlanner.ExpansionRetryDelay=900     ; Logic frames
+AI.BuildingPlanner.ExpansionStallDelay=900     ; No production/movement progress
+AI.BuildingPlanner.ExpansionBudget=16          ; Heavy probes/frame, shared by AIs
+AI.BuildingPlanner.Diagnostics=no
+```
+
+After a complete local placement pass finds no site, expansion verifies a legal,
+connected MCV destination and starter building space before using an extra idle
+MCV or paying for one. Existing yards stay in place; one project is active per AI.
+Unverified/disconnected island sites do not cause MCV purchases. Native movement,
+deployment and timeouts handle later blockage. Near ore the new base may add one
+extra refinery beyond its previous target; production/superweapon targets remain
+bounded. No transport teams are automatically organized.
+
+`AISetBaseCenter` and `AIBiasSpawnCell` retain their center-selection meanings;
+reserved expansion orders and their building anchors work independently of that
+global preference. Ambient `AIAutoDeployMCV` cannot prematurely deploy a reserved
+MCV at its factory, while the explicit planned deployment remains allowed. The
+old initial-base node reset and mass movement of existing units are skipped only
+for expansion projects. Configuration, events and optional timing summaries are
+in `[AIBaseGrowth]` diagnostics. New saves require the same DLL layout.
+
 ## Country technology routes
 
 AI houses may choose a registered building whitelist once per match:

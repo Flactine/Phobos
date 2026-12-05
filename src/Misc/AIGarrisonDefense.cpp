@@ -666,9 +666,12 @@ bool AIGarrisonDefense::LoadGlobals(PhobosStreamReader& stream)
 
 // Full CMP EBP,[ESI+5D4h]. EBP=Team, ESI=Foot. The native false epilogue
 // restores EDI/ESI/EBP/EBX, discards 8 locals and RET 0Ch. No ownership mutation.
+#include "AIBaseGrowth.h"
+
 DEFINE_HOOK(0x6EA61D, TeamClass_CanAdd_GarrisonReservation, 0x6)
 {
-    return (AIGarrisonDefense::Reserved(R->ESI<FootClass*>()) || AIMapAdaptation::RepairReserved(R->ESI<FootClass*>()))?0x6EA856:0;
+    return (AIGarrisonDefense::Reserved(R->ESI<FootClass*>()) || AIMapAdaptation::RepairReserved(R->ESI<FootClass*>())
+        || AIBaseGrowth::Reserved(R->ESI<FootClass*>()))?0x6EA856:0;
 }
 
 // Pure Building::Anti_* getters: ECX=this, complete MOV EAX,[ECX+520h].

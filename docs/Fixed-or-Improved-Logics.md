@@ -1235,6 +1235,7 @@ HideIfNoOre.Threshold=0  ; integer, minimal ore growth stage
   - `AIAutoDeployMCV` controls whether AI will still automatically deploy the mcv after owning a construction yard.
   - `AISetBaseCenter` controls whether AI will still set the newly deployed construction yard as the base center after owning a construction yard.
   - `AIBiasSpawnCell` controls whether AI will preferentially select the construction yard close to the birth point as the base center (useless in campaign).
+  - Planned `AI.BuildingPlanner.Expand` projects honor both center controls while preserving existing base nodes and team orders. Their destination/anchors are independent of spawn bias; explicit deployment is distinct from ambient `AIAutoDeployMCV` Guard behavior.
   - `AIForbidConYard` controls whether AI cannot place buildings with `ConstructionYard=true`. AI will try to build one after a construction yard is destroyed but will not put it down. After that, it will continue to build other buildings. Building a construction yard will still take some time. You can try to reduce the build time of it.
   - `AINodeWallsOnly` controls whether AI can only automatically connect adjacent walls when there are wall base nodes around.
   - `AICleanWallNode` controls whether AI cannot place walls when there are no `ProtectWithWall` buildings around. If it cannot be placed, this base node will also be removed.

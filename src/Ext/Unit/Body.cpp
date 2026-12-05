@@ -306,7 +306,7 @@ bool UnitExt::SimpleDeployerAllowedToDeploy(UnitClass* pThis, bool defaultValue,
 
 // Shared by actual deployment and local previews at a future waypoint.
 // Query only: never move the unit or mutate its shared DeploysInto type.
-static BuildingTypeClass* ResolveDeployBuildingType(BuildingTypeClass* type, CellClass* cell)
+BuildingTypeClass* UnitExt::ResolveDeployBuildingType(BuildingTypeClass* type, CellClass* cell)
 {
 	if (type)
 	{
@@ -336,7 +336,7 @@ DEFINE_EXPORT(BuildingTypeClass*, Phobos_ResolveDeployBuildingType,
 	BuildingTypeClass* type, const CellStruct* location)
 {
 	auto* cell = location ? MapClass::Instance.TryGetCellAt(*location) : nullptr;
-	return cell ? ResolveDeployBuildingType(type, cell) : type;
+	return cell ? UnitExt::ResolveDeployBuildingType(type, cell) : type;
 }
 
 // Checks if the selected deployment form fits. No DeploysInto returns the supplied default.

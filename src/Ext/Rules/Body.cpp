@@ -2,6 +2,7 @@
 #include "Body.h"
 #include <Misc/AIConstructionPlanner.h>
 #include <Misc/AITechRoutes.h>
+#include <Misc/AIBaseGrowth.h>
 #include <Misc/AITriggerConditions.h>
 #include <Misc/AIRetarget.h>
 #include <Misc/AITriggerScheduler.h>
@@ -111,6 +112,7 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 	Data->LoadAfterTypeData(pThis, pINI);
 	AITriggerConditions::LoadRules(pINI);
 	AITechRoutes::LoadRules(pINI);
+	AIBaseGrowth::LoadRules(pINI);
 	AIRetarget::LoadRules(pINI);
 	AITriggerScheduler::LoadRules(pINI);
 	AIGarrisonDefense::LoadRules(pINI);

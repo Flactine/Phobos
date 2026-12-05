@@ -1,6 +1,7 @@
 ﻿#include "Body.h"
 #include <Misc/ConstructionPlacement.h>
 #include <Misc/AIProduction.h>
+#include <Misc/AIBaseGrowth.h>
 #include <Utilities/Macro.h>
 
 #include <Ext/Unit/Body.h>
@@ -25,6 +26,7 @@ DEFINE_HOOK(0x740A11, UnitClass_Mission_Guard_AIAutoDeployMCV, 0x6)
 	enum { SkipGameCode = 0x740A50 };
 
 	GET(UnitClass*, pMCV, ESI);
+	if (AIBaseGrowth::Reserved(pMCV)) return SkipGameCode;
 
 	return (!RulesExt::Global()->AIAutoDeployMCV && pMCV->Owner->NumConYards > 0) ? SkipGameCode : 0;
 }
@@ -39,6 +41,7 @@ DEFINE_HOOK(0x739889, UnitClass_TryToDeploy_AISetBaseCenter, 0x6)
 	enum { SkipGameCode = 0x73992B };
 
 	GET(UnitClass*, pMCV, EBP);
+	if (AIBaseGrowth::OnDeployed(pMCV,R->EBX<BuildingClass*>())) return SkipGameCode;
 
 	return (!RulesExt::Global()->AISetBaseCenter && pMCV->Owner->NumConYards > 1) ? SkipGameCode : 0;
 }
