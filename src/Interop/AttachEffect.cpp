@@ -2,9 +2,52 @@
 #include "AttachEffect.h"
 #include "New/Entity/AttachEffectClass.h"
 #include "New/Type/AttachEffectTypeClass.h"
+#include "Ext/Techno/Body.h"
+#include "Ext/TechnoType/Body.h"
 #include <climits>
+#include <set>
 
 constexpr int RecreationDelay_NoOverride = INT_MIN;
+
+DEFINE_EXPORT(HRESULT, AE_CountActiveTypes, TechnoClass* pTarget, int* pCount)
+{
+	if (!pTarget || !pCount)
+		return E_POINTER;
+
+	*pCount = 0;
+	const auto pExt = TechnoExt::TryFetch(pTarget);
+	if (!pExt)
+		return S_FALSE;
+
+	std::set<AttachEffectTypeClass*> types;
+	for (const auto& effect : pExt->AttachedEffects)
+	{
+		if (effect && effect->GetType() && effect->IsActive()
+			&& !effect->HasExpired() && !effect->ShouldBeDiscarded)
+			types.insert(effect->GetType());
+	}
+
+	*pCount = static_cast<int>(types.size());
+	return S_OK;
+}
+
+DEFINE_EXPORT(HRESULT, Phobos_GetTypeDescriptionLabel, TechnoTypeClass* pType, char* pBuffer, int capacity)
+{
+	if (!pType || !pBuffer)
+		return E_POINTER;
+
+	if (capacity <= 0)
+		return E_INVALIDARG;
+
+	pBuffer[0] = '\0';
+	const auto pExt = TechnoTypeExt::TryFetch(pType);
+	if (!pExt)
+		return S_FALSE;
+
+	const char* label = pExt->UIDescription.Get().Label;
+	strncpy_s(pBuffer, static_cast<size_t>(capacity), label, _TRUNCATE);
+	return S_OK;
+}
 
 DEFINE_EXPORT(HRESULT, AE_Attach,
 	TechnoClass* pTarget,

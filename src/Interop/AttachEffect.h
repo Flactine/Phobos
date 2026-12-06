@@ -64,3 +64,9 @@ DEFINE_EXPORT(HRESULT, AE_TransferEffects,
 	TechnoClass* pSource,
 	TechnoClass* pTarget
 );
+
+// Read-only, game-thread query. Layers of the same active AE type count once.
+DEFINE_EXPORT(HRESULT, AE_CountActiveTypes, TechnoClass* pTarget, int* pCount);
+
+// Copies the configured UIDescription label. The caller owns the output buffer.
+DEFINE_EXPORT(HRESULT, Phobos_GetTypeDescriptionLabel, TechnoTypeClass* pType, char* pBuffer, int capacity);
