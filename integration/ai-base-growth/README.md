@@ -58,6 +58,8 @@ other types after it enters the planner's normal cooldown.
 
 Only exhaustion of the complete local candidate pass marks spatial pressure;
 exhausting the per-frame/per-pass work budget is not proof of no space. Expansion
+with a newly purchased MCV requires this pressure; existing idle spare MCVs may
+use the verified search independently (revision 2).
 is enabled by default *inside* the opt-in planner, independently disabled with
 AI.BuildingPlanner.Expand=no. One project per house searches before ordering a
 vehicle. It preserves existing yards and only uses extra Rules.BaseUnit MCVs with
@@ -101,10 +103,10 @@ owned yard rather than the original hardcoded first yard.
 Reference `ra2-decomp/src/unit.cpp: Try_To_Deploy` and `house.cpp: Begin_Construction`,
 GenerateAIBuildList and Where_To_Place_Building; `base.cpp: Is_Built`. Native AI
 deployment moves BaseNodes[0] and calls 50C920 to redirect many existing units.
-Only our reserved expansion skips that initial-base reset, through the existing
+Reserved expansion and adopted additional AI yards skip that initial-base reset, through the existing
 739889 AISetBaseCenter callback (EBP=unit, EBX=already-unlimboed building; whole
 LEA EDX,[EBX+9Ch], six bytes; normal return 0, managed continuation 73992B).
-No new physical hook or patch. Original non-project deployment is unchanged.
+No new physical hook or patch. Starting-yard, disabled-planner, human and campaign deployment retain their original paths.
 
 - AISetBaseCenter=yes selects the new yard unless a valid AIBiasSpawnCell selector
   has priority; no and multiple yards retains the old center. A sole remaining

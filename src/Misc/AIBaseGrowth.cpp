@@ -82,6 +82,7 @@ struct State
 std::map<int,State> States;
 std::vector<State> Loaded;
 std::unordered_set<FootClass*> Reservations;
+std::map<FootClass*,std::array<int,5>> SpareObservations;
 FootClass* Command=nullptr;
 int Now(){return Unsorted::CurrentFrame;}
 void Restore(){if(Restoring){for(auto& s:Loaded)if(s.Owner){if(s.Unit && s.Phase>=1 && s.Phase<=4)Reservations.insert(s.Unit);States[s.Owner->ArrayIndex]=std::move(s);}Loaded.clear();Restoring=false;}}
@@ -457,7 +458,24 @@ void ReviewLocal(State& s) {
 }
 UnitClass* IdleSpare(HouseClass* h) {
     for(auto* type:RulesClass::Instance->BaseUnit)if(type->DeploysInto && type->DeploysInto->ConstructionYard)
-        for(auto* t:TechnoTypeExt::Fetch(type)->Array)if(t->WhatAmI()==AbstractType::Unit && Idle(static_cast<UnitClass*>(t),h))return static_cast<UnitClass*>(t);
+        for(auto* t:TechnoTypeExt::Fetch(type)->Array)if(t->WhatAmI()==AbstractType::Unit && Alive(t) && t->Owner==h) {
+            auto* u=static_cast<UnitClass*>(t);
+            if(Diagnostics) {
+                int action=-1;
+                if(u->Team && u->Team->CurrentScript && u->Team->CurrentScript->Type
+                  && u->Team->CurrentScript->CurrentMission>=0 && u->Team->CurrentScript->CurrentMission<u->Team->CurrentScript->Type->ActionsCount) {
+                    ScriptActionNode node{};u->Team->CurrentScript->GetCurrentAction(&node);action=node.Action;
+                }
+                const std::array<int,5> view{int(u->CurrentMission),u->Destination!=nullptr,u->Target!=nullptr,action,u->Team?u->Team->TotalObjects:0};
+                const auto seen=SpareObservations.find(u);
+                if((seen!=SpareObservations.end() || SpareObservations.size()<128) && (seen==SpareObservations.end() || seen->second!=view)) {
+                    SpareObservations[u]=view;
+                    if(Reports++<512)Debug::Log("[AIBaseGrowth] revision=2 phase=spare-review house=%d type=%s unit=%u mission=%d destination=%d target=%d script-action=%d team-members=%d idle=%d frame=%d pid=%lu tick=%lu\n",
+                      h->ArrayIndex,type->ID,u->UniqueID,view[0],view[1],view[2],view[3],view[4],int(Idle(u,h)),Now(),GetCurrentProcessId(),GetTickCount());
+                }
+            }
+            if(Idle(u,h))return u;
+        }
     return nullptr;
 }
 }
@@ -617,12 +635,13 @@ int AIBaseGrowth::PlacementLevel(HouseClass* h,const CellStruct& at,int original
 void AIBaseGrowth::PointerGotInvalid(void* p,bool removed) {
     if(!removed)return;if(Command==p)Command=nullptr;
     Reservations.erase(static_cast<FootClass*>(p));
+    SpareObservations.erase(static_cast<FootClass*>(p));
     for(auto& [id,s]:States){if(s.Owner==p)s.Owner=nullptr;if(s.Unit==p)s.Unit=nullptr;if(s.Producer==p)s.Producer=nullptr;if(s.Deployed==p)s.Deployed=nullptr;std::erase(s.Anchors,static_cast<BuildingClass*>(p));
         for(auto& b:s.NewBases){if(b.Yard==p)b.Yard=nullptr;if(b.Work==p)b.Work=nullptr;}
         for(auto& b:s.LocalPlans){if(b.Yard==p)b.Yard=nullptr;if(b.Type==p)b.Type=nullptr;}
     }
 }
-void AIBaseGrowth::Clear(){States.clear();Loaded.clear();Reservations.clear();Counts.clear();Extras.clear();Expand=true;Diagnostics=Restoring=false;RetryDelay=StallDelay=900;ProbeBudget=16;Frame=-1;HouseCursor=0;Reports=0;Command=nullptr;SummaryFrame=0;Reviews=Slots=Probes=Added=Requests=Deployments=DeferredJobs=WorkTicks=PeakTicks=0;}
+void AIBaseGrowth::Clear(){States.clear();Loaded.clear();Reservations.clear();SpareObservations.clear();Counts.clear();Extras.clear();Expand=true;Diagnostics=Restoring=false;RetryDelay=StallDelay=900;ProbeBudget=16;Frame=-1;HouseCursor=0;Reports=0;Command=nullptr;SummaryFrame=0;Reviews=Slots=Probes=Added=Requests=Deployments=DeferredJobs=WorkTicks=PeakTicks=0;}
 bool AIBaseGrowth::SaveGlobals(PhobosStreamWriter& s) {
     Restore();std::vector<State> states;for(const auto& [id,value]:States)if(value.Owner)states.push_back(value);
     const std::vector<std::pair<std::string,std::vector<int>>> counts(Counts.begin(),Counts.end()),extras(Extras.begin(),Extras.end());

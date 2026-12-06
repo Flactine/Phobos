@@ -343,7 +343,7 @@ void TechnoExt::DrawFactoryProgress(BuildingClass* pThis, RectangleStruct* pBoun
 			// Use the first yard only as a fallback when no ordinary job is active.
 			if (pPrimaryFactory || (pHouse->ConYards.Count && pHouse->ConYards[0] == pThis))
 				pSecondaryFactory = pHouseExt->AIDefenseFactory;
-			if (pPrimaryFactory == pSecondaryFactory)
+			if (pSecondaryFactory && pPrimaryFactory == pSecondaryFactory)
 				pPrimaryFactory = pHouse->Primary_ForBuildings != pSecondaryFactory ? pHouse->Primary_ForBuildings : nullptr;
 		}
 
