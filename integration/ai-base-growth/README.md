@@ -59,7 +59,7 @@ other types after it enters the planner's normal cooldown.
 Only exhaustion of the complete local candidate pass marks spatial pressure;
 exhausting the per-frame/per-pass work budget is not proof of no space. Expansion
 with a newly purchased MCV requires this pressure; existing idle spare MCVs may
-use the verified search independently (revision 2).
+use the verified search independently (revision 2). Expansion
 is enabled by default *inside* the opt-in planner, independently disabled with
 AI.BuildingPlanner.Expand=no. One project per house searches before ordering a
 vehicle. It preserves existing yards and only uses extra Rules.BaseUnit MCVs with
