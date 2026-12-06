@@ -242,6 +242,28 @@ void RulesExt::ExtData::LoadBeforeTypeData(RulesClass* pThis, CCINIClass* pINI)
 	this->Turret_IdleIntervalMin.Read(exINI, GameStrings::AudioVisual, "Turret.IdleIntervalMin");
 	this->Turret_IdleIntervalMax.Read(exINI, GameStrings::AudioVisual, "Turret.IdleIntervalMax");
 	this->FactoryProgressDisplay.Read(exINI, GameStrings::AudioVisual, "FactoryProgressDisplay");
+	if (exINI.ReadString(GameStrings::AudioVisual, "FactoryProgressDisplay.VisibleToHouses"))
+	{
+		auto visibility = AffectedHouse::None;
+		bool valid = true;
+		for (auto&& part : std::string_view { exINI.value() } | std::views::split(','))
+		{
+			std::string token(part.begin(), part.end());
+			const auto first = token.find_first_not_of(" \t\r");
+			const auto last = token.find_last_not_of(" \t\r");
+			token = first == std::string::npos ? "" : token.substr(first, last - first + 1);
+			if (!_strcmpi(token.c_str(), "all")) visibility |= AffectedHouse::All;
+			else if (!_strcmpi(token.c_str(), "allies") || !_strcmpi(token.c_str(), "team")) visibility |= AffectedHouse::Team;
+			else if (!_strcmpi(token.c_str(), "owner") || !_strcmpi(token.c_str(), "self")) visibility |= AffectedHouse::Owner;
+			else if (!_strcmpi(token.c_str(), "enemies") || !_strcmpi(token.c_str(), "enemy")) visibility |= AffectedHouse::Enemies;
+			else if (_strcmpi(token.c_str(), "observer") && _strcmpi(token.c_str(), "observers") && _strcmpi(token.c_str(), "none"))
+			{
+				Debug::INIParseFailed(GameStrings::AudioVisual, "FactoryProgressDisplay.VisibleToHouses", token.c_str(), "Expected all, allies, owner, enemies or observer");
+				valid = false;
+			}
+		}
+		if (valid) this->FactoryProgressDisplay_VisibleToHouses = visibility;
+	}
 	this->MainSWProgressDisplay.Read(exINI, GameStrings::AudioVisual, "MainSWProgressDisplay");
 	this->InvulnerableDisplay.Read(exINI, GameStrings::AudioVisual, "InvulnerableDisplay");
 	this->TemporalLifeDisplay.Read(exINI, GameStrings::AudioVisual, "TemporalLifeDisplay");
@@ -1103,6 +1125,7 @@ void RulesExt::ExtData::Serialize(T& Stm)
 		.Process(this->Turret_IdleIntervalMin)
 		.Process(this->Turret_IdleIntervalMax)
 		.Process(this->FactoryProgressDisplay)
+		.Process(this->FactoryProgressDisplay_VisibleToHouses)
 		.Process(this->MainSWProgressDisplay)
 		.Process(this->InvulnerableDisplay)
 		.Process(this->TemporalLifeDisplay)

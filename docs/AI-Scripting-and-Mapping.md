@@ -28,6 +28,18 @@ deployment and timeouts handle later blockage. Near ore the new base may add one
 extra refinery beyond its previous target; production/superweapon targets remain
 bounded. No transport teams are automatically organized.
 
+Additional yards deployed by ordinary AI scripts also receive a local start-up
+plan. The planner keeps these demands anchored to the new yard instead of
+reselecting an old-base site: needed power, an extra nearby-ore refinery, one
+eligible low-cost direct-fire defense from the side's native defense list, and
+eligible unfinished production/superweapon demand. Costs, prerequisites, route
+restrictions and native construction transactions still apply. Ordinary idle
+spare MCVs can enter the verified expansion search without a previous placement
+failure. A single-MCV team currently executing native script action 9 (Deploy)
+can also use that search; only that script step is held while the project owns
+the MCV, preventing native repeated deploy orders from overriding its route.
+Other team tasks are unchanged.
+
 `AISetBaseCenter` and `AIBiasSpawnCell` retain their center-selection meanings;
 reserved expansion orders and their building anchors work independently of that
 global preference. Ambient `AIAutoDeployMCV` cannot prematurely deploy a reserved

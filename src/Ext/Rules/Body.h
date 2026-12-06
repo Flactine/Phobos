@@ -111,6 +111,7 @@ public:
 		Valueable<int> Turret_IdleIntervalMin;
 		Valueable<int> Turret_IdleIntervalMax;
 		Valueable<bool> FactoryProgressDisplay;
+		Valueable<AffectedHouse> FactoryProgressDisplay_VisibleToHouses;
 		Valueable<bool> MainSWProgressDisplay;
 		Valueable<bool> InvulnerableDisplay;
 		Valueable<bool> TemporalLifeDisplay;
@@ -878,6 +879,7 @@ public:
 			, Turret_IdleIntervalMin { 150 }
 			, Turret_IdleIntervalMax { 450 }
 			, FactoryProgressDisplay { false }
+			, FactoryProgressDisplay_VisibleToHouses { AffectedHouse::All }
 			, MainSWProgressDisplay { false }
 			, InvulnerableDisplay { false }
 			, TemporalLifeDisplay { false }

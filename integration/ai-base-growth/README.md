@@ -1,5 +1,34 @@
 # Idle AI building plans and MCV expansion
 
+## Revision 2: native extra yards, idle MCVs and local start-up
+
+The first live log with commit 410b641a had no managed expansion-search/deployment
+events for the reported Allied/Soviet cases. The previous implementation only
+registered its own vehicle, leaving native/script-produced extra MCVs/yards out
+of the growth state machine. Native TeamClass::TMission_DEPLOY (6ED4D0) checks
+the current cell and flushes obstructions, but does not choose a replacement
+destination when that cell is illegal. Native UnitClass::AI additionally queues
+Hunt for recovery only when the house has no yard. These are verified uncovered
+paths; the old log cannot identify the exact Soviet vehicle/script line.
+
+Register successful extra-yard deployment through the existing 739889 callback,
+including native scripts; retain initial-yard semantics and the two center flags.
+Start-up plans save their yard and actual site, enter native main/defense queues,
+and keep a local search origin (radius 12) instead of falling back to all old-base
+anchors. They include a normally paid, eligible cheapest direct-fire defense
+from the side's native list, excluding empty garrison/bunker shells. Reactive
+defense already samples all operational owned buildings, so the new yard is an
+anchor there without moving the global base center or commandeering combat teams.
+
+Scan spare MCVs only at bounded project reviews. Unassigned idle MCVs and a
+single-member MCV team on native action 9 may be reserved; do not take other
+scripted missions. The existing 6E9443 TeamClass::AI callback holds only the
+reserved deployment step at its already-reviewed whole-function epilogue 6E94C1,
+after force-jump handling and before other script processing. No new physical
+hooks. Save/load includes local demands, pending yards and the spare-job flag;
+registration caches rebuild through the existing global load path. Revision 2
+logs distinguish local queueing, offers, actual sites and completion with yard ID.
+
 Scope: only AI houses whose native automatic plan was generated and which opt
 into `[AI] AI.BuildingPlanner=yes`; campaign/manual plans and disabled behavior
 remain unchanged. Existing deferred demands retain native cancellation/refund

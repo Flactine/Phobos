@@ -13,6 +13,7 @@ struct Search {
     CellStruct RetryCell=CellStruct::Empty;
     int RetryFrame=0;
     SiteResult Result=SiteResult::Native;
+    bool LocalOnly=false;
 };
 bool Enabled(HouseClass* house);
 bool Manages(HouseClass* house,BuildingTypeClass* type);

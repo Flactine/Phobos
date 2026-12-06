@@ -289,6 +289,9 @@ void TechnoExt::DrawFactoryProgress(BuildingClass* pThis, RectangleStruct* pBoun
 
 	const auto pType = pThis->Type;
 	const auto pHouse = pThis->Owner;
+	if (!HouseClass::IsCurrentPlayerObserver()
+		&& (!HouseClass::CurrentPlayer || !EnumFunctions::CanTargetHouse(pRulesExt->FactoryProgressDisplay_VisibleToHouses, pHouse, HouseClass::CurrentPlayer)))
+		return;
 	FactoryClass* pPrimaryFactory = nullptr;
 	FactoryClass* pSecondaryFactory = nullptr;
 
@@ -333,8 +336,18 @@ void TechnoExt::DrawFactoryProgress(BuildingClass* pThis, RectangleStruct* pBoun
 	else // AIs have no Primary factories
 	{
 		pPrimaryFactory = pThis->Factory;
+		if (pType->Factory == AbstractType::BuildingType)
+		{
+			const auto pHouseExt = HouseExt::Fetch(pHouse);
+			// The defense slot is a real independent factory, not pThis->Factory.
+			// Use the first yard only as a fallback when no ordinary job is active.
+			if (pPrimaryFactory || (pHouse->ConYards.Count && pHouse->ConYards[0] == pThis))
+				pSecondaryFactory = pHouseExt->AIDefenseFactory;
+			if (pPrimaryFactory == pSecondaryFactory)
+				pPrimaryFactory = pHouse->Primary_ForBuildings != pSecondaryFactory ? pHouse->Primary_ForBuildings : nullptr;
+		}
 
-		if (!pPrimaryFactory)
+		if (!pPrimaryFactory && !pSecondaryFactory)
 			return;
 	}
 

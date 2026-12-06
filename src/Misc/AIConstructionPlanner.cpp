@@ -173,12 +173,12 @@ int Stages() {
 CellStruct NextCandidate(HouseClass* house,BuildingTypeClass* type,AIConstructionPlanner::Search& search) {
     const int w=type->GetFoundationWidth(),h=type->GetFoundationHeight(false);
     const int spacing=Spacing(type,search.Stage);
-    const int boundary=house->Base.Cells_24.Count;
-    const int anchors=boundary+house->Buildings.Count+1;
+    const int boundary=search.LocalOnly?0:house->Base.Cells_24.Count;
+    const int anchors=search.LocalOnly?1:boundary+house->Buildings.Count+1;
     if(search.Anchor<anchors) {
-        CellStruct anchor=house->Base.Center;
+        CellStruct anchor=search.Center;
         if(search.Anchor<boundary)anchor=house->Base.Cells_24.Items[search.Anchor];
-        else if(search.Anchor<boundary+house->Buildings.Count) {
+        else if(!search.LocalOnly && search.Anchor<boundary+house->Buildings.Count) {
             auto* building=house->Buildings.Items[search.Anchor-boundary];
             if(building && !building->InLimbo)anchor=building->GetMapCoords();
         }
@@ -262,22 +262,29 @@ AIConstructionPlanner::SiteResult AIConstructionPlanner::FindSite(HouseClass* ho
     auto found=std::find_if(searches.begin(),searches.end(),[&](const auto& s){return s.Type==type->ArrayIndex;});
     if(found==searches.end()){searches.emplace_back();found=searches.end()-1;found->Type=type->ArrayIndex;}
     auto& search=*found;
-    if(search.Buildings!=house->Buildings.Count || search.Boundary!=house->Base.Cells_24.Count || search.Center!=house->Base.Center) {
+    CellStruct origin=house->Base.Center,preferred=CellStruct::Empty;
+    const bool local=AIBaseGrowth::PreferredSite(house,type,origin,preferred);
+    if(search.Buildings!=house->Buildings.Count || search.Boundary!=house->Base.Cells_24.Count || search.Center!=origin || search.LocalOnly!=local) {
         search={};search.Type=type->ArrayIndex;search.Buildings=house->Buildings.Count;
-        search.Boundary=house->Base.Cells_24.Count;search.Center=house->Base.Center;
+        search.Boundary=house->Base.Cells_24.Count;search.Center=origin;search.LocalOnly=local;
     }
     search.Result=SiteResult::Pending;
+    if(local && preferred!=CellStruct::Empty && ext->AIConstructionBudget>0) {
+        --ext->AIConstructionBudget;
+        if(Candidate(house,type,preferred,Spacing(type,Stages()-1))) {result=preferred;search.Result=SiteResult::Found;return SiteResult::Found;}
+    }
     if(ext->AIConstructionBudget>0 && search.RetryCell!=CellStruct::Empty && Unsorted::CurrentFrame>=search.RetryFrame) {
         --ext->AIConstructionBudget;
         search.RetryFrame=Unsorted::CurrentFrame+RulesExt::Global()->AIBuildingPlannerRetryDelay.Get();
         if(Candidate(house,type,search.RetryCell,Spacing(type,Stages()-1))) {
             result=search.RetryCell;search.RetryCell=CellStruct::Empty;search.Result=SiteResult::Found;
+            AIBaseGrowth::RecordSite(house,type,result);
             AIBaseGrowth::SiteRecovered(house,type);
             Trace(house,type,"blocked-site-recovered",result);return SiteResult::Found;
         }
     }
     while(ext->AIConstructionBudget>0) {
-        if(search.Radius>RadiusLimit) {
+        if(search.Radius>(search.LocalOnly?12:RadiusLimit)) {
             AIBaseGrowth::NoLocalSpace(house,type);
             search.Stage=search.Anchor=search.Offset=search.Radius=search.Ring=search.Checked=0;
             Defer(house,type->ArrayIndex,"no-layout-this-pass");return SiteResult::Deferred;
@@ -287,6 +294,7 @@ AIConstructionPlanner::SiteResult AIConstructionPlanner::FindSite(HouseClass* ho
         --ext->AIConstructionBudget;++search.Checked;
         if(Candidate(house,type,at,spacing)) {
             result=at;search.Checked=0;search.Result=SiteResult::Found;
+            AIBaseGrowth::RecordSite(house,type,result);
             AIBaseGrowth::SiteRecovered(house,type);
             Trace(house,type,"site-selected",at,spacing);return SiteResult::Found;
         }
@@ -318,7 +326,8 @@ BaseNodeClass* AIConstructionPlanner::Select(HouseClass* house,bool(*eligible)(H
         if(node.BuildingTypeIndex>=BuildingTypeClass::Array.Count || Deferred(house,node.BuildingTypeIndex))continue;
         auto* type=BuildingTypeClass::Array.Items[node.BuildingTypeIndex];
         if(!facts.Prerequisites(house,type) || !type->FindFactory(true,true,true,house))continue;
-        choices.emplace_back(facts.Priority(house,type),i);
+        CellStruct origin,at;
+        choices.emplace_back(AIBaseGrowth::PreferredSite(house,type,origin,at)?2000:facts.Priority(house,type),i);
     }
     std::stable_sort(choices.begin(),choices.end(),[](const auto& a,const auto& b){return a.first>b.first;});
     const auto protectBasics=[&]() {
@@ -351,7 +360,8 @@ BaseNodeClass* AIConstructionPlanner::Select(HouseClass* house,bool(*eligible)(H
             || Member(type,rules->BuildBarracks) || Member(type,rules->BuildWeapons);
         if(!essential && !protectBasics())return nullptr;
         if(Special(type)){Trace(house,type,"native-special-demand",node.MapCoords,priority);return &node;}
-        if(node.MapCoords!=CellStruct::Empty && Candidate(house,type,node.MapCoords,Spacing(type,Stages()-1)))return &node;
+        CellStruct origin,preferred;const bool local=AIBaseGrowth::PreferredSite(house,type,origin,preferred);
+        if(node.MapCoords!=CellStruct::Empty && (!local || node.MapCoords==preferred) && Candidate(house,type,node.MapCoords,Spacing(type,Stages()-1)))return &node;
         CellStruct site;
         const auto status=FindSite(house,type,site);
         if(status==SiteResult::Found){node.MapCoords=site;Trace(house,type,"demand-selected",site,priority);return &node;}

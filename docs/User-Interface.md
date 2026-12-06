@@ -548,12 +548,16 @@ DisplayIncome.Offset=0,0   ; X,Y, pixels relative to default
 
 ### Show Some Progress
 
+- AI construction yards can display both ordinary and independent defense production, using the same two-bar layout as players. Idle slots do not draw a bar; independent producer progress remains authoritative.
+- `FactoryProgressDisplay.VisibleToHouses` defaults to `all` and accepts a comma-separated list of `owner` (or `self`), `allies` (includes the owner), `enemies`, `observer`, and `all`. Observers always pass this filter; `observer` alone excludes all non-observers. The master enable switch and existing map visibility checks still apply.
+
 - You can now let the buildings with factories draw an extra bar below HP bar to show the progress of production by setting `FactoryProgressDisplay=true`, and buildings with main superweapon to show the progress of the superweapon by setting `MainSWProgressDisplay=true`. Besides, you can also let the technos draw its invulnerable timer when Iron Curtain or Force Shield is applied on by setting `InvulnerableDisplay=true`, and draw its temporal life timer when temporal weapon is targeting on it by setting `TemporalLifeDisplay=true`. Note that though you can select a SHP file for these displays to draw the pips, the background of the non-buildings' bar and the buildings' empty pip will always draw like the vanilla game, and the palette is always use the PALETTE.pal .
 
 In `rulesmd.ini`:
 ```ini
 [AudioVisual]
 FactoryProgressDisplay=false                  ; boolean
+FactoryProgressDisplay.VisibleToHouses=all    ; owner, allies, enemies, observer, all; list
 FactoryProgressDisplay.Offset=0,0             ; integers - horizontal, vertical
 FactoryProgressDisplay.Pips=3                 ; integer, zero-based frame index
 MainSWProgressDisplay=false                   ; boolean
