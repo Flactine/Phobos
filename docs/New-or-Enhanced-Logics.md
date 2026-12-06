@@ -2691,6 +2691,38 @@ In `rulesmd.ini`:
 AISuperWeaponDelay=  ; integer, game frames
 ```
 
+### Enemy airborne cluster targeting
+
+`SW.AITargeting=AirCluster` selects an enemy airborne unit's cell containing the
+largest number of enemy airborne units within `SW.AITargeting.AirCluster.Radius`
+(circular radius in cells, default 4). Aircraft, airborne vehicles and airborne
+infantry are included via the engine's `IsInAir()` predicate. Landed aircraft,
+allies, dead/limbo objects and fully cloaked objects are excluded. Like Ares'
+cluster selectors, this mode does not add a separate fog-of-war visibility test.
+Units sharing a cell each contribute one count. Ties are resolved by cell Y,
+then cell X, for a stable result without additional random-number calls.
+
+The original Ares cost, targeting constraints, inhibitors/designators, launch
+site checks and `Fire_SW` dispatch are retained. If no legal candidate exists,
+the superweapon waits. This does not send AI launches through a human directional
+superweapon controller or change the summoned units' weapon capabilities.
+Explicit `SW.AITargeting.Preference` does not override this density mode.
+
+The compatibility bridge currently requires **Ares 3.0p1** and verifies the actual
+instructions before installation. Its startup status and limited selection
+diagnostics are written under `[AirCluster]` in the Phobos log. Other modes keep
+their existing implementation. Statistics are built only when a ready
+superweapon requests a target; requests by the same house in the same logical
+frame reuse a coordinate snapshot. Dense stacks are aggregated per cell and
+queried using row prefix sums.
+
+In `rulesmd.ini`:
+```ini
+[SOMESW] ; SuperWeaponType
+SW.AITargeting=AirCluster
+SW.AITargeting.AirCluster.Radius=4 ; finite nonnegative number, in cells
+```
+
 ### Aux technos and TechLevel requirement of superweapon
 
 - `SW.AuxTechnos` specifies the auxiliary technos without which this super weapon cannot become available. The player has to own at least one techno of any of these types to get access to this super weapon.

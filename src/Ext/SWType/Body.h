@@ -30,6 +30,8 @@ public:
 	ValueableIdx<VoxClass> EVA_InsufficientFunds;
 	ValueableIdx<VoxClass> EVA_SelectTarget;
 	Valueable<bool> SW_UseAITargeting;
+	Valueable<bool> SW_AITargeting_AirCluster;
+	Valueable<double> SW_AITargeting_AirCluster_Radius;
 	Valueable<bool> SW_AutoFire;
 	Valueable<bool> SW_ManualFire;
 	Valueable<bool> SW_ShowCameo;
@@ -137,6 +139,8 @@ public:
 		, EVA_InsufficientFunds { -1 }
 		, EVA_SelectTarget { -1 }
 		, SW_UseAITargeting { false }
+		, SW_AITargeting_AirCluster { false }
+		, SW_AITargeting_AirCluster_Radius { 4.0 }
 		, SW_AutoFire { false }
 		, SW_ManualFire { true }
 		, SW_ShowCameo { true }

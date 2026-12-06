@@ -211,6 +211,7 @@
     <!-- src\Ext\Surface -->
     <ClCompile Include="src\Ext\Surface\Body.cpp" />
     <!-- src\Ext\SWType -->
+    <ClCompile Include="src\Ext\SWType\AirCluster.cpp" />
     <ClCompile Include="src\Ext\SWType\Body.cpp" />
     <ClCompile Include="src\Ext\SWType\FireSuperWeapon.cpp" />
     <ClCompile Include="src\Ext\SWType\Hooks.cpp" />

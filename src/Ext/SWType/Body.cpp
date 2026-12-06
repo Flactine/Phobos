@@ -1,4 +1,6 @@
 #include "Body.h"
+#include "AirCluster.h"
+#include <cmath>
 
 #include "NewSWType/NewSWType.h"
 
@@ -29,6 +31,8 @@ void SWTypeExt::Serialize(T& Stm)
 		.Process(this->EVA_InsufficientFunds)
 		.Process(this->EVA_SelectTarget)
 		.Process(this->SW_UseAITargeting)
+		.Process(this->SW_AITargeting_AirCluster)
+		.Process(this->SW_AITargeting_AirCluster_Radius)
 		.Process(this->SW_AutoFire)
 		.Process(this->SW_ManualFire)
 		.Process(this->SW_ShowCameo)
@@ -132,6 +136,17 @@ void SWTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->EVA_InsufficientFunds.Read(exINI, pSection, "EVA.InsufficientFunds");
 	this->EVA_SelectTarget.Read(exINI, pSection, "EVA.SelectTarget");
 	this->SW_UseAITargeting.Read(exINI, pSection, "SW.UseAITargeting");
+	if (exINI.ReadString(pSection, "SW.AITargeting"))
+		this->SW_AITargeting_AirCluster = !_strcmpi(exINI.value(), "AirCluster");
+	this->SW_AITargeting_AirCluster_Radius.Read(exINI, pSection, "SW.AITargeting.AirCluster.Radius");
+	if (!std::isfinite(this->SW_AITargeting_AirCluster_Radius.Get()) || this->SW_AITargeting_AirCluster_Radius.Get() < 0.0)
+	{
+		Debug::Log("[AirCluster] revision=1 super=%s invalid-radius; using 4 Cell\n", pSection);
+		this->SW_AITargeting_AirCluster_Radius = 4.0;
+	}
+	if (this->SW_AITargeting_AirCluster)
+		Debug::Log("[AirCluster] revision=1 phase=config super=%s radius=%.2f ready=%d\n", pSection,
+			this->SW_AITargeting_AirCluster_Radius.Get(), AirCluster::IsReady());
 	this->SW_AutoFire.Read(exINI, pSection, "SW.AutoFire");
 	this->SW_ManualFire.Read(exINI, pSection, "SW.ManualFire");
 	this->SW_ShowCameo.Read(exINI, pSection, "SW.ShowCameo");
@@ -342,6 +357,7 @@ void SWTypeExt::SaveToStream(PhobosStreamWriter& Stm)
 
 bool SWTypeExt::LoadGlobals(PhobosStreamReader& Stm)
 {
+	AirCluster::Clear();
 	return Stm
 		.Success();
 }

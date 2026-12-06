@@ -1,6 +1,7 @@
 ﻿#include "AresFunctions.h"
 #include "AresHelper.h"
 #include "Patch.h"
+#include <Ext/SWType/AirCluster.h>
 
 #define NOTE_ARES_FUN(name,reladdr) AresFunctions::name = reinterpret_cast<decltype(AresFunctions::name)>(AresHelper::AresBaseAddress + reladdr)
 
@@ -94,6 +95,7 @@ void AresFunctions::InitAres3_0()
 
 void AresFunctions::InitAres3_0p1()
 {
+	AirCluster::InstallAresBridge();
 	PatchAresChronoAttachmentRelatives(0x4C670, 0x4C761);
 	NOTE_ARES_FUN(ConvertTypeTo, 0x44130);
 
