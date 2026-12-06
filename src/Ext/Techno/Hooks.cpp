@@ -15,8 +15,10 @@
 #include <Utilities/Helpers.Alex.h>
 #include <Utilities/AresHelper.h>
 #include <Utilities/AresFunctions.h>
+#include <Utilities/Patch.h>
 #include <Misc/FlyingStrings.h>
 #include <Misc/SHPScale.h>
+#include <cmath>
 
 #pragma region GetTechnoType
 
@@ -187,6 +189,135 @@ DEFINE_HOOK(0x6FA07A, TechnoClass_AI_PromoteAnim, 0x5)
 	// Restore overridden instructions.
 	R->EAX(pVet->GetRemainingLevel());
 	return SkipGameCode;
+}
+
+namespace
+{
+	double GetExperienceMultiplier(const TechnoClass* recipient)
+	{
+		const auto* ext = TechnoExt::TryFetch(recipient);
+		if (!ext)
+			return 1.0;
+
+		double multiplier = 1.0;
+		for (const auto& effect : ext->AttachedEffects)
+		{
+			const double factor = effect->GetType()->ExperienceMultiplier.Get();
+			if (factor == 1.0 || !effect->IsActive())
+				continue;
+			if (factor == 0.0)
+				return 0.0;
+			multiplier *= factor;
+		}
+		return multiplier;
+	}
+
+	DWORD aresExperienceContinue;
+	DWORD aresExperienceReturn;
+
+	bool __fastcall ScaleAresWeightedExperience(const TechnoClass* recipient, int weightedPoints, double* result)
+	{
+		const double multiplier = GetExperienceMultiplier(recipient);
+		*result = weightedPoints * multiplier;
+		return multiplier != 0.0;
+	}
+
+	__declspec(naked) void AresWeightedExperience()
+	{
+		__asm {
+			pushfd
+			pushad
+			mov ecx, edi
+			mov edx, [esp + 3Ch] // original ESP+18h: Ares' integer award
+			lea eax, [esp + 44h] // original ESP+20h: Ares' double local
+			push eax
+			call ScaleAresWeightedExperience
+			test al, al
+			jz no_award
+			popad
+			popfd
+			mov eax, dword ptr ds:[8871E0h] // replay Ares' RulesClass load
+			jmp [aresExperienceContinue]
+		no_award:
+			popad
+			popfd
+			jmp [aresExperienceReturn]
+		}
+	}
+}
+
+void InstallAresExperienceMultiplier()
+{
+	// Ares 3.0p1 replaces RegisterDestruction's recipient selection and
+	// inlines the award. Its helper at RVA 4FA90 receives each share separately.
+	// Insert the AE multiplier after Ares rounds and validates that share.
+	const DWORD base = AresHelper::AresBaseAddress;
+	constexpr unsigned char block[] {
+		0x89,0x44,0x24,0x18,0x85,0xF6,0x74,0x61,0x85,0xC0,0x7E,0x5D,
+		0xDB,0x44,0x24,0x18,0xA1,0xE0,0x71,0x88,0x00,0xDD,0x5C,0x24,0x20,
+		0xDD,0x44,0x24,0x20,0xDB,0x44,0x24,0x08
+	};
+	constexpr unsigned char epilogue[] {0x5F,0x5E,0x83,0xC4,0x0C,0xC2,0x10,0x00};
+	const DWORD site = base + 0x4FADC;
+	aresExperienceContinue = base + 0x4FAE9;
+	aresExperienceReturn = base + 0x4FB39;
+	if (std::memcmp(reinterpret_cast<const void*>(base + 0x4FAD0), block, sizeof(block))
+		|| std::memcmp(reinterpret_cast<const void*>(aresExperienceReturn), epilogue, sizeof(epilogue)))
+	{
+		Debug::LogDeferred("[AttachEffect] ExperienceMultiplier: Ares award instructions do not match.\n");
+		return;
+	}
+	const DWORD destination = reinterpret_cast<DWORD>(&AresWeightedExperience);
+	Patch::Apply_LJMP(site, destination);
+	const auto* installed = reinterpret_cast<const unsigned char*>(site);
+	DWORD displacement;
+	std::memcpy(&displacement, installed + 1, sizeof(displacement));
+	if (*installed != 0xE9 || site + 5 + displacement != destination)
+	{
+		Debug::LogDeferred("[AttachEffect] ExperienceMultiplier: Ares award bridge write did not verify.\n");
+		return;
+	}
+	Debug::LogDeferred("[AttachEffect] ExperienceMultiplier: Ares 3.0p1 award bridge installed.\n");
+}
+
+DEFINE_HOOK(0x74FF50, VeterancyStruct_AddKillExperience_AttachEffect, 0x8)
+{
+	// These three callers pass the embedded Veterancy of the actual recipient.
+	// RegisterDestruction has already selected the killer, transport, spawn
+	// owner or firing occupant. The other callers are squid and temporal rewards.
+	switch (R->Stack<DWORD>(0))
+	{
+	case 0x702FF5:
+	case 0x629C5B:
+	case 0x71A97D:
+		break;
+	default:
+		return 0;
+	}
+
+	constexpr DWORD ReturnFromAward = 0x74FF8A; // original ret 8
+	GET(VeterancyStruct*, veterancy, ECX);
+	GET_STACK(int, recipientCost, 0x4);
+	GET_STACK(int, victimPoints, 0x8);
+	if (victimPoints <= 0 || recipientCost <= 0)
+		return 0;
+
+	static_assert(offsetof(TechnoClass, Veterancy) == 0x150);
+	auto* recipient = reinterpret_cast<TechnoClass*>(reinterpret_cast<char*>(veterancy) - offsetof(TechnoClass, Veterancy));
+	const double multiplier = GetExperienceMultiplier(recipient);
+	if (multiplier == 0.0)
+		return ReturnFromAward;
+	if (multiplier == 1.0)
+		return 0;
+
+	const double required = recipientCost * RulesClass::Instance->VeteranRatio;
+	if (!(required > 0.0) || !std::isfinite(required))
+		return 0;
+
+	// Scale the fractional award before the original veterancy cap. House
+	// score and other callers still see the unmodified integer kill points.
+	veterancy->Add((static_cast<double>(victimPoints) / required) * multiplier);
+	return ReturnFromAward;
 }
 
 DEFINE_HOOK(0x6FA167, TechnoClass_AI_DrainMoney, 0x5)

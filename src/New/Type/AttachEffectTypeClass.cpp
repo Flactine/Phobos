@@ -174,6 +174,12 @@ void AttachEffectTypeClass::LoadFromINI(CCINIClass* pINI)
 	this->ArmorMultiplier_AffectsHouse.Read(exINI, pSection, "ArmorMultiplier.AffectsHouse");
 	this->ArmorMultiplier_HitAnim.Read(exINI, pSection, "ArmorMultiplier.HitAnim");
 	this->SpeedMultiplier.Read(exINI, pSection, "SpeedMultiplier");
+	this->ExperienceMultiplier.Read(exINI, pSection, "ExperienceMultiplier");
+	if (!std::isfinite(this->ExperienceMultiplier.Get()) || this->ExperienceMultiplier < 0.0)
+	{
+		Debug::Log("[AttachEffect] [%s] ExperienceMultiplier must be finite and nonnegative; using 1.0.\n", pSection);
+		this->ExperienceMultiplier = 1.0;
+	}
 	this->VoxelScale_Multiplier.Read(exINI, pSection, "VoxelScale.Multiplier");
 	this->VoxelScale_Transition.Read(exINI, pSection, "VoxelScale.Transition");
 	if (this->VoxelScale_Transition < 0) this->VoxelScale_Transition = 0;
@@ -372,6 +378,7 @@ void AttachEffectTypeClass::Serialize(T& Stm)
 		.Process(this->ArmorMultiplier_AffectsHouse)
 		.Process(this->ArmorMultiplier_HitAnim)
 		.Process(this->SpeedMultiplier)
+		.Process(this->ExperienceMultiplier)
 		.Process(this->VoxelScale_Multiplier)
 		.Process(this->VoxelScale_Transition)
 		.Process(this->SHPScale_Multiplier)

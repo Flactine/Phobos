@@ -112,6 +112,7 @@ public:
 	Valueable<AffectedHouse> ArmorMultiplier_AffectsHouse;
 	ValueableVector<AnimTypeClass*> ArmorMultiplier_HitAnim;
 	Valueable<double> SpeedMultiplier;
+	Valueable<double> ExperienceMultiplier { 1.0 };
 	Valueable<double> VoxelScale_Multiplier { 1.0 };
 	Valueable<int> VoxelScale_Transition { 15 };
 	Valueable<double> SHPScale_Multiplier { 1.0 };
