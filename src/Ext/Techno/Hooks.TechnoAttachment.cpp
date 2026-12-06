@@ -877,18 +877,22 @@ DEFINE_HOOK(0x4817C3, CellClass_Incoming_HandleScatterWithAttachments, 0x0)
 
 	if (pTechno)
 	{
-		// Keep carrier payload aircraft above the 36x9 carrier hull without
-		// changing their flight facing or native airport behavior. Airborne
-		// payloads get a higher sort key so no island repaint triggered by a
-		// parked aircraft can cover them.
-		if (Footprint::GetCarrierPayloadOwner(pTechno))
-			return Footprint::GetCarrierPayloadYSort(pTechno);
-
-		if (Footprint::IsMultiCell(pTechno))
-			return Footprint::GetYSort(pTechno);
-
-		// we already checked that this is something that occupies the cell, see the hook above - Kerbiter
-		TechnoExt::GetTopLevelParent(pTechno)->Scatter(*pThreatCoord, isForced, isNoKidding);
+		auto* parent = TechnoExt::GetTopLevelParent(pTechno);
+		// Incoming is a GROUND occupation notification. An attached unit may
+		// remain in that cell chain while its parent is flying. Aircraft::Scatter
+		// enters idle mode, so forwarding each ground notification aborts a flyby.
+		if (parent && parent != pTechno && parent->IsInAir())
+		{
+			static unsigned reports = 0;
+			if (reports++ < 24)
+				Debug::Log("[AttachmentScatter] revision=1 phase=ground-notice-skipped child=%u parent=%u parent-type=%s mission=%d frame=%d pid=%lu tick=%lu\n",
+					pTechno->UniqueID, parent->UniqueID, parent->GetTechnoType()->ID,
+					int(parent->CurrentMission), Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
+			return 0x4817D9;
+		}
+		// Ordinary occupants and grounded attachment parents retain native Scatter.
+		// This hook returns code continuations, never a drawing/sort-key integer.
+		if (parent) parent->Scatter(*pThreatCoord, isForced, isNoKidding);
 	}
 
 	return 0x4817D9;

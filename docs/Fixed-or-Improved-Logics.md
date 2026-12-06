@@ -1,5 +1,7 @@
 # Fixed / Improved Logics
 
+- Ground-cell scatter notifications from occupying attachments no longer reset an airborne parent into idle mode. Ordinary ground avoidance and direct aircraft scatter retain their original behavior. This also removes unrelated draw-sort values mistakenly returned as code continuations from the incoming-scatter callback.
+
 This page describes all ingame logics that are fixed or improved in Phobos without adding anything significant.
 
 ## Bugfixes and miscellaneous
