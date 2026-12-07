@@ -556,6 +556,7 @@
     <ClInclude Include="src\Interop\BulletExt.h" />
     <ClInclude Include="src\Interop\EventExt.h" />
     <ClInclude Include="src\Interop\TechnoExt.h" />
+    <ClInclude Include="src\Interop\Experience.h" />
     <ClInclude Include="src\Interop\ScenarioExt.h" />
     <ClInclude Include="src\Interop\FogOwner.h" />
     <ClInclude Include="src\Interop\RadiationPerformanceABI.h" />

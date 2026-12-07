@@ -914,6 +914,23 @@ PowerPlantEnhancer.Factor=1.0      ; floating point value
 PowerPlantEnhancer.MaxCount=-1     ; integer
 ```
 
+### Power requirements for building facilities
+
+- Now you can control whether the `FactoryPlant`, `SpySat` and `OrePurifier` facilities of a building require power. These flags do not enable the facilities themselves.
+  - `FactoryPlant.Powered=true` disables the cost discount from an unpowered factory plant, including discounts limited by `FactoryPlant.AllowTypes` or `FactoryPlant.DisallowTypes`. Defaults to `false`.
+  - `SpySat.Powered=true` disables full-map vision from an unpowered spy satellite. When the last active satellite source is lost, the map is reshrouded by the native logic; normal unit and building sight is retained. Setting it to `false` removes the power requirement; leaving it unset preserves the vanilla power checks. This also supports `SpySat=true` building upgrades, using the host building's power status.
+  - `OrePurifier.Powered=true` excludes an unpowered ore purifier from the ore value bonus when harvesters unload or slaves deliver ore. Defaults to `false`.
+  - A facility requiring power needs sufficient house power, no active power blackout, and an individually powered, online building. Setting the building's `Powered=false` does not bypass this requirement.
+  - Facilities resume through normal updates when power returns. Each building is checked separately, so other active factory plants, satellites and purifiers continue to contribute.
+
+In `rulesmd.ini`:
+```ini
+[SOMEBUILDING]              ; BuildingType
+FactoryPlant.Powered=false  ; boolean
+SpySat.Powered=             ; boolean, defaults to vanilla power checks
+OrePurifier.Powered=false   ; boolean
+```
+
 ### Roof production anim
 
 - Now, you can use the `RoofProductionAnim*` series of flags to replace the `ProductionAnim*` series of flags when the produced infantry and vehicles are leaving the factory through the roof hatch.

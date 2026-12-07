@@ -1522,6 +1522,7 @@ ExcludeFromMultipleFactoryBonus=false  ; boolean
 - It is now possible to customize which TechnoTypes benefit from bonuses of a `FactoryPlant=true` building by listing them on `FactoryPlant.AllowTypes` and/or `FactoryPlant.DisallowTypes`.
   - `FactoryPlant.Multiplier` *(Ares feature)* is still applied on the bonuses if they are in effect.
 - `FactoryPlant.MaxCount` can be used to limit the number of times the bonuses are factored in from a particular type of building. Negative values mean no cap.
+- [`FactoryPlant.Powered`](New-or-Enhanced-Logics.md#power-requirements-for-building-facilities) controls whether the cost discount requires power. Defaults to `false`.
 
 In `rulesmd.ini`:
 ```ini

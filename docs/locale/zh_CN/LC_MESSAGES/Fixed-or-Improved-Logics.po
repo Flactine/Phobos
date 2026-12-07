@@ -3759,6 +3759,9 @@ msgid ""
 "values mean no cap."
 msgstr "`FactoryPlant.MaxCount` 用于限制同一类建筑所提供的工业工厂加成次数上限。负值表示无上限。"
 
+msgid "[`FactoryPlant.Powered`](New-or-Enhanced-Logics.md#power-requirements-for-building-facilities) controls whether the cost discount requires power. Defaults to `false`."
+msgstr "[`FactoryPlant.Powered`](New-or-Enhanced-Logics.md#power-requirements-for-building-facilities) 控制造价折扣是否需要供电。默认为 `false`。"
+
 msgid "Gates connecting with Walls"
 msgstr "闸门连接墙体"
 

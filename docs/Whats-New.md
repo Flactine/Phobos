@@ -2127,6 +2127,7 @@ PreserveCSFWhitespace=false      ; boolean
 ```{dropdown} Click to show
 
 #### New:
+- [Power requirements for `FactoryPlant`, `SpySat` and `OrePurifier` building facilities](New-or-Enhanced-Logics.md#power-requirements-for-building-facilities) (by musedash188)
 - [Allow using waypoints, area guard and attack move with aircraft](Fixed-or-Improved-Logics.md#extended-aircraft-missions) (by CrimRecya)
 - [Enhanced Straight trajectory](New-or-Enhanced-Logics.md#straight-trajectory) (by CrimRecya)
 - [Enable building production queue](User-Interface.md#building-production-queue) (by CrimRecya)

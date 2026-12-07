@@ -911,6 +911,9 @@ msgstr "更新日志"
 msgid "New:"
 msgstr "新增内容："
 
+msgid "[Power requirements for `FactoryPlant`, `SpySat` and `OrePurifier` building facilities](New-or-Enhanced-Logics.md#power-requirements-for-building-facilities) (by musedash188)"
+msgstr "[工业工厂、间谍卫星和矿石精炼器的供电要求](New-or-Enhanced-Logics.md#power-requirements-for-building-facilities)（by musedash188）"
+
 msgid ""
 "[Customized transport plane for teams](AI-Scripting-and-Mapping.md"
 "#customized-transport-plane-for-teams) (by FlyStar)"

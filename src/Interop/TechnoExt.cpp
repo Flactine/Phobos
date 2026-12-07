@@ -1,4 +1,5 @@
 #include "TechnoExt.h"
+#include "Experience.h"
 #include <Ext/Techno/Body.h>
 #include <Ext/AircraftType/Body.h>
 #include <AircraftClass.h>
@@ -56,3 +57,46 @@ DEFINE_EXPORT(HRESULT, RegisterCalculateSightCallback, CalculateSightCallback ca
 
 // Semantic target classification support for optional water-state providers.
 extern "C" __declspec(dllexport) unsigned __cdecl Phobos_GetTargetEnvironmentVersion() { return 2; }
+
+namespace ExperienceBridge {
+namespace {
+AwardHandler AwardCallback=nullptr;
+DisplayHandler DisplayCallback=nullptr;
+}
+bool __cdecl TryAward(TechnoClass* recipient,int cost,double points,std::uint32_t origin,TechnoClass* victim,TechnoClass* killer)
+{
+    if (!AwardCallback)
+        return false;
+    Award context;
+    context.Origin=origin;
+    context.Recipient=recipient;
+    context.RecipientCost=cost;
+    context.Points=points;
+    context.Victim=victim;
+    context.Killer=killer;
+    return AwardCallback(&context)!=0;
+}
+bool __cdecl TryDisplay(TechnoClass* recipient,int* current,int* maximum)
+{
+    return DisplayCallback && DisplayCallback(recipient,current,maximum)!=0;
+}
+int RegisterHandlers(AwardHandler award,DisplayHandler display)
+{
+    // Idempotent registration; do not replace an existing consumer silently.
+    if ((!award && !display) || (AwardCallback && AwardCallback!=award)
+        || (DisplayCallback && DisplayCallback!=display))
+        return 0;
+    AwardCallback=award;
+    DisplayCallback=display;
+    return 1;
+}
+}
+extern "C" __declspec(dllexport) unsigned __stdcall Phobos_GetExperienceBridgeVersion()
+{
+    return ExperienceBridge::Version;
+}
+extern "C" __declspec(dllexport) int __stdcall Phobos_SetExperienceHandlers(
+    ExperienceBridge::AwardHandler award,ExperienceBridge::DisplayHandler display)
+{
+    return ExperienceBridge::RegisterHandlers(award,display);
+}

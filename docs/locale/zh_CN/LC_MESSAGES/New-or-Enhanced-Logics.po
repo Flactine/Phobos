@@ -2150,6 +2150,27 @@ msgid ""
 "means no limitation."
 msgstr "`PowerPlantEnhancer.MaxCount` 决定了此类建筑中参与电厂增幅的数量上限。负值代表无上限。"
 
+msgid "Power requirements for building facilities"
+msgstr "建筑特殊功能的供电要求"
+
+msgid "Now you can control whether the `FactoryPlant`, `SpySat` and `OrePurifier` facilities of a building require power. These flags do not enable the facilities themselves."
+msgstr "现在可以分别控制建筑的 `FactoryPlant`、`SpySat` 和 `OrePurifier` 功能是否需要供电。这些标签不会单独赋予相应功能。"
+
+msgid "`FactoryPlant.Powered=true` disables the cost discount from an unpowered factory plant, including discounts limited by `FactoryPlant.AllowTypes` or `FactoryPlant.DisallowTypes`. Defaults to `false`."
+msgstr "`FactoryPlant.Powered=true` 使停电的工业工厂不再提供造价折扣，包括通过 `FactoryPlant.AllowTypes` 或 `FactoryPlant.DisallowTypes` 限定的折扣。默认为 `false`。"
+
+msgid "`SpySat.Powered=true` disables full-map vision from an unpowered spy satellite. When the last active satellite source is lost, the map is reshrouded by the native logic; normal unit and building sight is retained. Setting it to `false` removes the power requirement; leaving it unset preserves the vanilla power checks. This also supports `SpySat=true` building upgrades, using the host building's power status."
+msgstr "`SpySat.Powered=true` 使停电的间谍卫星不再提供全图视野。当最后一个有效卫星来源失效时，按原生逻辑回黑，己方单位和建筑的正常视野仍保留。设为 `false` 时无需供电；不填写时保留原版供电判定。通过建筑加载物提供的 `SpySat=true` 也支持此标签，使用宿主建筑的供电状态。"
+
+msgid "`OrePurifier.Powered=true` excludes an unpowered ore purifier from the ore value bonus when harvesters unload or slaves deliver ore. Defaults to `false`."
+msgstr "`OrePurifier.Powered=true` 使停电的矿石精炼器不再提供矿车卸矿或奴隶交矿时的矿石价值加成。默认为 `false`。"
+
+msgid "A facility requiring power needs sufficient house power, no active power blackout, and an individually powered, online building. Setting the building's `Powered=false` does not bypass this requirement."
+msgstr "需要供电时，所属方必须电力充足且没有持续断电效果，建筑自身也必须正常供电。不能通过建筑的 `Powered=false` 绕过这一要求。"
+
+msgid "Facilities resume through normal updates when power returns. Each building is checked separately, so other active factory plants, satellites and purifiers continue to contribute."
+msgstr "供电恢复后，相应功能会随正常逻辑更新恢复。每座建筑分别判定，其他有效工业工厂、卫星和精炼器继续生效。"
+
 msgid "Roof production anim"
 msgstr "天窗生产动画"
 
