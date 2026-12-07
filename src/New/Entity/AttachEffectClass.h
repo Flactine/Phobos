@@ -74,6 +74,7 @@ public:
 		if (this->RecreationDelay < 0)
 			return false;
 
+		this->ClearTauntTargets();
 		this->KillAnim();
 		this->Duration = 0;
 		this->CurrentDelay = this->RecreationDelay;

@@ -193,7 +193,8 @@ void AttachEffectClass::ReleaseTauntTarget(TechnoClass* target)
 	this->TauntTargets[index] = moved;
 	this->TauntTargets.pop_back();
 	if (index < this->TauntTargets.size())
-		TechnoExt::Fetch(moved)->AETauntIndex = index;
+		if (auto* movedExt = TechnoExt::TryFetch(moved))
+			movedExt->AETauntIndex = index;
 }
 
 void AttachEffectClass::ClearTauntTargets()
@@ -396,6 +397,8 @@ void AttachEffectClass::PointerGotInvalid(void* ptr, bool removed)
 
 void AttachEffectClass::AI()
 {
+	if (!this->TauntTargets.empty() && !this->IsAvailableForTaunt())
+		this->ClearTauntTargets();
 	auto const pTechno = this->Techno;
 
 	if (this->InitialDelay > 0)
