@@ -2,6 +2,7 @@
 // Author: Otamaa, revisions by Starkku
 
 #include "Body.h"
+#include <Interop/Achievements.h>
 
 #include <Ext/Unit/Body.h>
 
@@ -71,6 +72,7 @@ DEFINE_HOOK(0x424932, AnimClass_AI_CreateUnit_ActualEffects, 0x6)
 			Debug::Log("CreateUnit: Using stored turret facing %d from anim [%s]\n", pExt->DeathUnitTurretFacing.GetFacing<256>(), pType->get_ID());
 		}
 
+		AchievementInterop::AnimationScope achievement(pThis->UniqueID);
 		TechnoTypeExt::CreateUnit(pCreateUnit, primaryFacing, secondaryFacing, pThis->Location, pThis->Owner, pExt->Invoker, pExt->InvokerHouse);
 	}
 

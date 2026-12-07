@@ -674,6 +674,7 @@
     <ClInclude Include="src\Utilities\Parser.h" />
     <ClInclude Include="src\Utilities\Patch.h" />
     <ClInclude Include="src\Utilities\Savegame.h" />
+    <ClInclude Include="src\Interop\Achievements.h" />
     <ClInclude Include="src\Utilities\SavegameDef.h" />
     <ClInclude Include="src\Utilities\ShapeTextPrinter.h" />
     <ClInclude Include="src\Utilities\SpawnerHelper.h" />

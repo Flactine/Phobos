@@ -70,3 +70,4 @@ DEFINE_EXPORT(HRESULT, AE_CountActiveTypes, TechnoClass* pTarget, int* pCount);
 
 // Copies the configured UIDescription label. The caller owns the output buffer.
 DEFINE_EXPORT(HRESULT, Phobos_GetTypeDescriptionLabel, TechnoTypeClass* pType, char* pBuffer, int capacity);
+DEFINE_EXPORT(HRESULT, Phobos_IsFixedWingAircraft, TechnoTypeClass* pType, int* pResult);

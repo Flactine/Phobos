@@ -1,4 +1,5 @@
 ﻿#include "Body.h"
+#include <Interop/Achievements.h>
 
 #include <GameOptionsClass.h>
 
@@ -42,6 +43,7 @@ void AnimExt::SetInvoker(TechnoClass* pInvoker, HouseClass* pInvokerHouse)
 
 	this->Invoker = pInvoker;
 	this->InvokerHouse = pInvokerHouse;
+	AchievementInterop::Observe(1, this->OwnerObject(), pInvoker, pInvokerHouse);
 }
 
 void AnimExt::CreateAttachedSystem()

@@ -1,3 +1,4 @@
+#include <Interop/Achievements.h>
 #include <FileSystem.h>
 #include <Locomotion/FootprintLocomotionClass.h>
 #include <EventClass.h>
@@ -801,6 +802,7 @@ TechnoClass* TechnoTypeExt::CreateUnit(CreateUnitTypeClass* pCreateUnit, DirType
 
 			if (success)
 			{
+				AchievementInterop::Observe(2, pTechno, pInvoker, decidedOwner, AchievementInterop::AnimationID);
 				if (secondaryFacing)
 					pTechno->SecondaryFacing.SetCurrent(DirStruct(*secondaryFacing));
 

@@ -6,6 +6,25 @@
 #include "Ext/TechnoType/Body.h"
 #include <climits>
 #include <set>
+#include <AircraftTypeClass.h>
+
+DEFINE_EXPORT(HRESULT, Phobos_IsFixedWingAircraft, TechnoTypeClass* pType, int* pResult)
+{
+	if (!pType || !pResult)
+		return E_POINTER;
+
+	*pResult = 0;
+	if (pType->WhatAmI() != AbstractType::AircraftType)
+		return S_OK;
+
+	const auto extension = TechnoTypeExt::TryFetch(pType);
+	if (!extension)
+		return S_FALSE;
+
+	const auto aircraft = static_cast<AircraftTypeClass*>(pType);
+	*pResult = !aircraft->Rotors && !aircraft->MissileSpawn && !extension->ThisIsAJumpjet;
+	return S_OK;
+}
 
 constexpr int RecreationDelay_NoOverride = INT_MIN;
 
