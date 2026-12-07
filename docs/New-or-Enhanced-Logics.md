@@ -4979,7 +4979,7 @@ SpawnsCrate(N).Weight=1  ; integer
 
 ### Attached effect taunt aura
 
-An active attach effect can use Taunt.Warhead (default empty), Taunt.RequiredAttachEffects (default empty) and Taunt.Delay (default 30 frames) to attract active marked targets across the map. The warhead must enable Taunt=yes. The AE carrier is the taunt source. Required effects match any active listed type. House, armor and invulnerability filters use the selected warhead. Work is shared across sources and capped at 64 source checks and 128 AE records per frame. Each completed scan waits at least one frame. Expiry stops issuing orders. Existing attack missions continue under native taunt semantics. Save layout 0x14000000 requires a new game. See the Chinese fork manual for a complete INI example.
+An active attach effect can use Taunt.Warhead (default empty), Taunt.RequiredAttachEffects (default empty) and Taunt.Delay (default 30 frames) to attract active marked targets across the map. The warhead must enable Taunt=yes. The AE carrier is the taunt source. Required effects match any active listed type. House, armor and invulnerability filters use the selected warhead. Work is shared across sources and capped at 64 source checks and 128 AE records per frame. Each completed scan waits at least one frame. Expiry clears targets still controlled by this effect and pointing at its carrier. Subsequent target commands and other taunt controllers take precedence. Save layout 0x15000000 requires a new game. See the Chinese fork manual for a complete INI example.
 
 ### Taunt warhead
 

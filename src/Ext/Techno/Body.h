@@ -107,6 +107,8 @@ public:
 	DWORD LastTargetID;
 	int AccumulatedGattlingValue;
 	bool ShouldUpdateGattlingValue;
+	AttachEffectClass* AETauntController = nullptr;
+	size_t AETauntIndex = 0;
 	int AttachedEffectInvokerCount;
 
 	bool AggressiveStance;                  // Aggressive stance that will auto target buildings

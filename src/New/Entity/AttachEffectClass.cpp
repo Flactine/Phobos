@@ -126,6 +126,7 @@ AttachEffectClass::AttachEffectClass(AttachEffectTypeClass* pType, TechnoClass* 
 
 AttachEffectClass::~AttachEffectClass()
 {
+	this->ClearTauntTargets();
 	std::erase(TauntEffects, this);
 	if (TauntEffects.empty()) TauntSourceCursor = 0;
 	if (std::erase(AutoDeathEffects, this))
@@ -180,6 +181,39 @@ void AttachEffectClass::RebuildAutoDeathEffectsAfterLoad()
 			TrackAutoDeathEffect(pEffect);
 }
 
+void AttachEffectClass::ReleaseTauntTarget(TechnoClass* target)
+{
+	auto* ext = TechnoExt::TryFetch(target);
+	if (!ext || ext->AETauntController != this)
+		return;
+
+	const auto index = ext->AETauntIndex;
+	ext->AETauntController = nullptr;
+	auto* moved = this->TauntTargets.back();
+	this->TauntTargets[index] = moved;
+	this->TauntTargets.pop_back();
+	if (index < this->TauntTargets.size())
+		TechnoExt::Fetch(moved)->AETauntIndex = index;
+}
+
+void AttachEffectClass::ClearTauntTargets()
+{
+	while (!this->TauntTargets.empty())
+	{
+		auto* target = this->TauntTargets.back();
+		auto* ext = TechnoExt::TryFetch(target);
+		if (!ext || ext->AETauntController != this)
+		{
+			this->TauntTargets.pop_back();
+			continue;
+		}
+
+		this->ReleaseTauntTarget(target);
+		if (target->IsAlive && target->Target == this->Techno)
+			target->SetTarget(nullptr);
+	}
+}
+
 bool AttachEffectClass::IsAvailableForTaunt() const
 {
 	return this->Techno && this->Techno->IsAlive && this->Techno->Health > 0
@@ -202,6 +236,7 @@ void AttachEffectClass::ProcessTaunts()
 		auto* effect = TauntEffects[TauntSourceCursor++];
 		if (!effect->IsAvailableForTaunt())
 		{
+			effect->ClearTauntTargets();
 			effect->TauntRemaining = 0;
 			continue;
 		}
@@ -238,7 +273,18 @@ void AttachEffectClass::ProcessTaunts()
 			if (warhead->CanTargetHouse(source->Owner, target)
 				&& warhead->CanAffectTarget(target, source)
 				&& warhead->CanAffectInvulnerable(target))
+			{
 				warhead->ApplyTaunt(target, source);
+				if (target->Target == source && !TechnoExt::DriverKilled(target))
+				{
+					auto* ext = TechnoExt::Fetch(target);
+					if (ext->AETauntController)
+						ext->AETauntController->ReleaseTauntTarget(target);
+					ext->AETauntController = effect;
+					ext->AETauntIndex = effect->TauntTargets.size();
+					effect->TauntTargets.push_back(target);
+				}
+			}
 		}
 
 		if (!effect->TauntRemaining)
@@ -316,6 +362,8 @@ void AttachEffectClass::PointerGotInvalid(void* ptr, bool removed)
 	{
 		auto const pTechno = abstract_cast<TechnoClass*, true>(abs);
 		auto const pTechnoExt = TechnoExt::TryFetch(pTechno);
+		if (pTechnoExt && pTechnoExt->AETauntController)
+			pTechnoExt->AETauntController->ReleaseTauntTarget(pTechno);
 
 		// the counter is only a fast-path gate: during scenario teardown the techno's
 		// extension is already gone, and the invoker references must still be dropped
@@ -425,6 +473,7 @@ void AttachEffectClass::AI()
 
 	if (this->Duration == 0)
 	{
+		this->ClearTauntTargets();
 		const int delay = this->Delay;
 
 		if (delay < 0)
@@ -455,11 +504,14 @@ void AttachEffectClass::AI()
 
 	this->CloakCheck();
 	this->OnlineCheck();
+	if (!this->TauntTargets.empty() && !this->IsAvailableForTaunt())
+		this->ClearTauntTargets();
 	this->AnimCheck();
 }
 
 void AttachEffectClass::AI_Temporal()
 {
+	this->ClearTauntTargets();
 	if (!this->IsUnderTemporal)
 	{
 		this->IsUnderTemporal = true;
@@ -1631,6 +1683,7 @@ bool AttachEffectClass::Serialize(T& Stm)
 		.Process(this->ArmorMultiplierTimer)
 		.Process(this->ReflectDamageTimer)
 		.Process(this->VampireTimer)
+		.Process(this->TauntTargets)
 		.Process(this->TauntCursor)
 		.Process(this->TauntRemaining)
 		.Process(this->TauntTimer)

@@ -4,7 +4,7 @@ This page lists the history of changes across stable Phobos releases and also al
 
 ## Mix-ECpack AE taunt aura
 
-- Added opt-in AE Taunt.Warhead, Taunt.RequiredAttachEffects and Taunt.Delay. Active carriers use the existing warhead taunt operation against globally marked targets, with bounded shared per-frame work and saved scan progress. Private save layout advances to 0x14000000, requiring a new game.
+- Added opt-in AE Taunt.Warhead, Taunt.RequiredAttachEffects and Taunt.Delay. Active carriers use the existing warhead taunt operation against globally marked targets, with bounded shared per-frame work and saved scan progress. Private save layout advances to 0x15000000, requiring a new game.
 
 ## Mix-ECpack construction yard sidebar skins
 

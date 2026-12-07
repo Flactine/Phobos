@@ -1776,6 +1776,9 @@ DEFINE_HOOK(0x6FCF3E, TechnoClass_SetTarget_After, 0x6)
 	GET(TechnoClass*, pThis, ESI);
 	GET(AbstractClass*, pTarget, EDI);
 
+	if (auto* ext = TechnoExt::TryFetch(pThis); ext && ext->AETauntController)
+		ext->AETauntController->ReleaseTauntTarget(pThis);
+
 	Footprint::LogPayloadCommand("SetTargetAfter", pThis, pTarget);
 
 	// Remember an attack order issued during takeoff; the target itself must

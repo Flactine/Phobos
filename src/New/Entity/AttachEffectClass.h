@@ -10,6 +10,8 @@ public:
 	static std::vector<AttachEffectClass*> Array;
 	static void ProcessAutoDeaths();
 	static void ProcessTaunts();
+	void ReleaseTauntTarget(TechnoClass* target);
+	void ClearTauntTargets();
 	static void RebuildAutoDeathEffectsAfterLoad();
 
 	AttachEffectClass();
@@ -123,6 +125,7 @@ private:
 	bool Serialize(T& Stm);
 
 	bool IsAvailableForTaunt() const;
+	std::vector<TechnoClass*> TauntTargets;
 	size_t TauntCursor = 0;
 	size_t TauntRemaining = 0;
 	CDTimerClass TauntTimer;
