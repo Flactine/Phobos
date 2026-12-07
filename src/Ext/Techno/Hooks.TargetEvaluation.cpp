@@ -3,6 +3,7 @@
 
 #include <Interop/TechnoExt.h>
 #include <Ext/BuildingType/Body.h>
+#include <Ext/WarheadType/Body.h>
 
 // Cursor & target acquisition stuff not directly tied to other features can go here.
 
@@ -569,7 +570,20 @@ DEFINE_HOOK(0x708AC5, TechnoClass_CanRetaliateToAttacker_CeaseFireStance, 0x5)
 {
 	enum { FuncReturn = 0x708B17 };
 	GET(TechnoClass*, pThis, ESI);
-	return TechnoExt::Fetch(pThis)->GetCeaseFireStance() ? FuncReturn : 0;
+	if (TechnoExt::Fetch(pThis)->GetCeaseFireStance())
+		return FuncReturn;
+
+	// At 708AC5 ESI still holds the victim; after 708AD0 it holds its weapon.
+	// The native prologue preserves 0x18 bytes before the two stack arguments.
+	GET_STACK(WarheadTypeClass*, pWarhead, STACK_OFFSET(0x18, 0x8));
+	if (pWarhead && WarheadTypeExt::Fetch(pWarhead)->SuppressRetaliation_AI
+		&& pThis->Owner && !pThis->Owner->IsControlledByHuman())
+	{
+		// Keep the damage source and all hit/kill/attacked-event attribution.
+		// Only the native automatic-retaliation decision returns false.
+		return FuncReturn;
+	}
+	return 0;
 }
 
 #pragma endregion

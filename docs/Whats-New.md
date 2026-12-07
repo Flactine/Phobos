@@ -2,6 +2,68 @@
 
 This page lists the history of changes across stable Phobos releases and also all the stuff that requires modders to change something in their mods to accommodate.
 
+## Mix-ECpack construction yard sidebar skins
+
+- The superweapon sidebar border and toggle follow the selected yard skin across the same sweep as the main sidebar. Charging, ordering and input still use the current player’s superweapons.
+
+- Selecting an owned construction yard can now request a local sidebar skin from Kaleidoscope. A yard accepted by Kaleidoscope keeps the current production tab. Other selections follow the configured factory tab behavior.
+
+## Mix-ECpack validated retaliation diagnostic cleanup
+
+- Confirmed VenusSpecial's VenusSWH blocked three E2 retaliation decisions against source YATECH in the reported test. Removed its temporary configuration/hit logs, diagnostic counter and source lookup; suppression behavior, INI default and private save layout `0x13000000` are unchanged. Updated the Chinese manual with scope and evidence; this test does not cover other unit types or save/reload scenarios.
+
+## Mix-ECpack AI damage retaliation control
+
+- Added opt-in warhead `SuppressRetaliation.AI=no`, denying only native automatic retaliation for AI victims while preserving damage source, kill credit and attacked events. War of Dawn enables it only on VenusSpecial's dedicated VenusSWH. Existing cease-fire handling and explicit attack orders remain; no new physical hook or world scan. Private save layout advances to `0x13000000`; start a new game. See `integration/ai-retaliation/README.md`.
+
+## Mix-ECpack prepared defense queue refill
+
+- An idle permanent-defense factory can refill from existing prepared or rebuild base nodes while ordinary production continues, fixing the inherited AI_Building ordinary-slot dependency for that work. Native initial marker selection, qualification, power reserve and payment remain authoritative. Staggered cursor review shares global 32-node/two-attempt frame limits; no new physical hook. Diagnostics revision 2 records main-order alongside prepared dispatch. See `integration/ai-defense-dispatch/README.md`.
+
+## Mix-ECpack real airport migration and custom AI foundations
+
+- Migrated War of Dawn player/AI Jumpjets from 31 Aircraft proxies to real Unit products, replaced Jumpjet AI-copy references, retained hidden variants and updated secret-lab boons. Added a separate Desolator combat script; automatic deployment releases after spent ammunition while explicit action 9 keeps its forced meaning.
+- AI planner/fallback/expansion/reserved-space checks now use cached Ares custom occupied spans rather than filling footprint holes. Native terrain, final placement and proximity remain authoritative; candidate budgets are unchanged and large/cache-limited cases retain conservative rectangular checks. See `integration/wod-airport-migration/README.md`.
+
+## Mix-ECpack bounded support pursuit and combat deployment
+
+- Support revision 3 saves a fixed protection anchor and a bounded withdrawal stage so mobile protection cannot indefinitely follow a fleeing attacker. Aircraft retain native airport return ownership. Added opt-in unit-level radiation combat deployment with incremental enemy/allied-effect checks. Explicit script action 9 retains its forced meaning; AI scripts are unchanged.
+- Added separate permanent-defense plan/dispatch diagnostics and landing revision 7, covering Sleep after touchdown and airport-relative bobbing. These improve evidence for unresolved permanent-defense and J16 reports; they do not assert those faults are fixed. Added opt-in paired airport production of real Jumpjet Units through existing independent lanes, including bounded native AI_Unit demand dispatch; no proxy creation or conversion. Existing unit definitions and AI scripts are not migrated. Private save layout is `0x12000000`; start a new game. See `integration/ai-field-fixes/README.md`.
+
+## Mix-ECpack refinery placement, terrain and combat support
+
+- Automatic AI refinery plans now compare bounded legal candidates near sampled ore, sharing the existing incremental placement budget. Reused the native AI buildable-terrain context in planner, fallback, expansion and reactive-defense probes, fixing early rejection of `CanBeBuiltOn=yes` terrain.
+- Added opt-in Assisted `AI.System.Support`: incoming air/ground attacks and naval assaults can call nearby idle combat units or compatible native general-attack Teams. Shipyard/fleet defense combines available air and sea roles; shore bombardment has highest support priority and resolves carrier/missile child damage to the naval platform. Saved loans preserve membership/script identity and restore the prior Focus through bounded member dispatch. Global scan, weapon-pair and order budgets limit work. No new physical hooks; private layout is `0x11000000`, requiring a new game. See `integration/ai-placement-support/README.md`.
+
+## Mix-ECpack managed AI arbitration and soft budgets
+
+- Added opt-in `AI.System.Arbitration` for Assisted mode: qualified garrison/repair/expansion intentions compete per producer and share house-level soft budgets. Producer rotation, global proposal/submission bounds, limited native debt sampling and waiting bonuses avoid whole-task scans. Native in-flight production, billing and ordinary Team/Script ownership remain native. Private layout advances to `0x10000000`; start a new game. See `integration/ai-task-arbitration/README.md`.
+
+## Mix-ECpack shared AI identities and reservations
+
+- Added opt-in `AI.System.Mode=Assisted`, sharing saved task IDs and unit, producer-request and garrison-slot reservations across existing garrison, repair and expansion modules. Native factories retain billing and Teams retain membership; no new physical hooks or simulation scans are added. Observe stays non-enforcing and Legacy remains default. Private save layout is now `0x0F000000`; start a new game. See `integration/ai-task-reservations/README.md`.
+
+## War of Dawn Soviet route configuration
+
+- Added a dictionary-driven configuration generator and audit for industrial/electromagnetic Soviet AI. Split mixed task forces, gate both teams by route and current technology, remove electromagnetic Iron Curtain waits, and close recruitable Soviet Autocreate bypasses. NARADR remains shared by explicit user correction. This is an opt-in configuration integration, with no new engine callbacks or save fields; see `integration/wod-soviet-routes/README.md`.
+
+## Mix-ECpack owned planning roots
+
+- Kept an already owned BuildConst yard as the native base-plan dependency root even when route policy forbids producing more yards. This fixes allowed refinery and other dependency nodes disappearing from the initial plan. Actual production and placement remain subject to the whitelist; start a new game to regenerate the plan.
+
+## Mix-ECpack technology route lookup
+
+- Fixed mixed-case route/country sections being queried with normalized names through the case-sensitive native INI lookup. Added bounded route validity and country selection-skip diagnostics while preserving explicit bindings and synchronized selection.
+
+## Mix-ECpack garrison tracing
+
+- Added bounded garrison reservation, native command and release/invalidation diagnostics using the existing AI.GarrisonDefense.Diagnostics switch. Snapshot capture avoids host calls during invalidation and preserves existing gameplay predicates and command order.
+
+## Mix-ECpack experimental AI observation
+
+- Added opt-in `[AI] AI.System.Mode=Observe` with saved task IDs for sampled production, teams and existing expansion events. It issues no orders and does not change billing, recruitment, trigger weights or RNG. See the [fork feature manual](../整合包说明/额外功能说明.md#现代-ai-任务观察实验性).
+- The private save layout advances to `0x0E000000`; saves require the matching build, including when observation is disabled. The public Recloud5 version is unchanged.
+
 ## Migration (breaking changes)
 
 ```{important}

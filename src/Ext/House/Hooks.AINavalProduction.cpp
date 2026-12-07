@@ -5,6 +5,8 @@
 #include <Misc/AIGarrisonDefense.h>
 #include <Misc/AIMapAdaptation.h>
 #include <Misc/AIBaseGrowth.h>
+#include <Misc/AITaskArbiter.h>
+#include <Interop/ProductionExit.h>
 
 // AI Naval queue bugfix hooks
 
@@ -95,6 +97,10 @@ DEFINE_HOOK(0x450319, BuildingClass_AI_Factory_NavalProductionFix, 0x6)
 		break;
 	}
 
+	// Real airport Jumpjets are scheduled by their independent Unit lane.
+	// The native vehicle slot remains a demand identity, not another producer.
+	if (pTechnoType && ProductionExitInterop::AirportJumpjetRoute(pThis,pTechnoType))pTechnoType=nullptr;
+
 	// Recheck at each factory's production dispatch: another parallel factory
 	// may have reserved the last slot since the house chose this candidate.
 	if (pTechnoType && (pThis->Type->Factory == AbstractType::AircraftType || pThis->Type->Factory == AbstractType::Aircraft)
@@ -103,8 +109,11 @@ DEFINE_HOOK(0x450319, BuildingClass_AI_Factory_NavalProductionFix, 0x6)
 		if (!pHouse->GetFactoryProducing(pTechnoType)) pHouse->ProducingAircraftTypeIndex = -1;
 		pTechnoType = nullptr;
 	}
-	if (!AIMapAdaptation::ChooseProduction(pThis, pTechnoType) && !AIBaseGrowth::ChooseProduction(pThis,pTechnoType))
+	if (AITaskArbiter::Enabled())
+        pTechnoType = AITaskArbiter::Select(pThis, pTechnoType);
+    else if (!AIMapAdaptation::ChooseProduction(pThis, pTechnoType) && !AIBaseGrowth::ChooseProduction(pThis,pTechnoType))
 		pTechnoType = AIGarrisonDefense::ChooseProduction(pThis, pTechnoType);
+	if (pTechnoType && ProductionExitInterop::AirportJumpjetRoute(pThis,pTechnoType))pTechnoType=nullptr;
 	R->EAX(pTechnoType);
 	return SkipGameCode;
 }

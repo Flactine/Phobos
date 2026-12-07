@@ -1,4 +1,6 @@
+#include <Ext/TerrainType/Body.h>
 #include "AIReactiveDefense.h"
+#include "AIConstructionPlanner.h"
 #include "PlaceBuildingIdentity.h"
 #include <BuildingClass.h>
 #include <FootClass.h>
@@ -151,10 +153,8 @@ bool Site(State& s,CellStruct at){
  // prediction point used only to start preproduction.
  int range=0;for(int i=0;i<2;++i){const auto* w=type->GetWeapon(i);if(w && w->WeaponType)range=std::max(range,w->WeaponType->Range);}
  if(Distance2(p,s.Target->Location)>double(range)*range)return false;
- RectangleStruct rect{at.X,at.Y,type->GetFoundationWidth(),type->GetFoundationHeight(false)};
- using Area=bool(__thiscall*)(MapClass*,RectangleStruct*,int);
  using Proximity=bool(__thiscall*)(HouseClass*,BuildingTypeClass*,CellStruct*);
- return reinterpret_cast<Area>(0x586780)(&map,&rect,s.Owner->ArrayIndex)
+ return AIConstructionPlanner::IsAreaFree(s.Owner,type,at)
   && type->CanCreateHere(at,s.Owner) && reinterpret_cast<Proximity>(0x50B760)(s.Owner,type,&at);
 }
 void Work(State& s){

@@ -1,3 +1,4 @@
+#include <Ext/TerrainType/Body.h>
 #include "AIConstructionPlanner.h"
 #include "AIMapAdaptation.h"
 #include "AIBaseGrowth.h"
@@ -17,11 +18,63 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <deque>
 
 namespace {
 constexpr int MaxPassChecks=1024;
 constexpr int RadiusLimit=32;
 unsigned Reports=0;
+struct FootprintSpan {int Y,X,End;};
+struct Footprint {BuildingTypeClass* Type;const CellStruct* Data;int Spacing;bool Bib;std::vector<FootprintSpan> Rows;};
+std::deque<Footprint> Footprints;
+unsigned FootprintReports=0;
+bool Custom(BuildingTypeClass* type) {return int(type->Foundation)==0x7f;}
+const Footprint* Shape(BuildingTypeClass* type,int spacing,bool bib) {
+    const auto* data=type->GetFoundationData(bib);
+    for(const auto& shape:Footprints)
+        if(shape.Type==type && shape.Data==data && shape.Spacing==spacing && shape.Bib==bib)return shape.Rows.empty()?nullptr:&shape;
+    const int w=type->GetFoundationWidth(),h=type->GetFoundationHeight(false);
+    const int bh=type->GetFoundationHeight(bib);
+    // Cache derived row spans once, never allocate a mask per candidate.
+    // Oversized/invalid configurations retain the former conservative rectangle.
+    if(Footprints.size()>=256)return nullptr;
+    const auto fallback=[&]() -> const Footprint* {
+        Footprints.push_back({type,data,spacing,bib,{}});
+        if(Custom(type) && FootprintReports++<32)
+            Debug::Log("[AIPlanner] revision=3 phase=custom-foundation-fallback type=%s width=%d height=%d spacing=%d bib=%d frame=%d pid=%lu tick=%lu\n",
+                type->ID,w,h,spacing,int(bib),Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
+        return nullptr;
+    };
+    if(!data || w<=0 || h<=0 || spacing<0 || spacing>16 || w>64 || bh>64)return fallback();
+    const int limit=w*bh;
+    std::vector<FootprintSpan> rows;
+    bool ended=false;
+    const auto add=[&](int x,int y) {
+        for(int dy=-spacing;dy<=spacing;++dy)rows.push_back({y+dy,x-spacing,x+spacing+1});
+    };
+    for(int i=0;i<=limit;++i) {
+        if(data[i]==CellStruct{0x7fff,0x7fff}){ended=true;break;}
+        if(i==limit || rows.size()+2*spacing+1>65536)return fallback();
+        add(data[i].X,data[i].Y);
+    }
+    if(!ended || rows.empty())return fallback();
+    // The native custom Occupy_List can omit the bib; preserve requests which
+    // explicitly reserve that apron in addition to the occupied cells.
+    if(bh>h && rows.size()+w*(bh-h)*(2*spacing+1)>65536)return fallback();
+    if(bh>h)for(int y=h;y<bh;++y)for(int x=0;x<w;++x)add(x,y);
+    std::sort(rows.begin(),rows.end(),[](auto a,auto b){return a.Y!=b.Y?a.Y<b.Y:a.X<b.X;});
+    std::vector<FootprintSpan> merged;
+    for(const auto row:rows) {
+        if(!merged.empty() && merged.back().Y==row.Y && row.X<=merged.back().End)
+            merged.back().End=std::max(merged.back().End,row.End);
+        else merged.push_back(row);
+    }
+    if(Custom(type) && FootprintReports++<32)
+        Debug::Log("[AIPlanner] revision=3 phase=custom-foundation type=%s width=%d height=%d spacing=%d bib=%d spans=%u frame=%d pid=%lu tick=%lu\n",
+            type->ID,w,h,spacing,int(bib),unsigned(merged.size()),Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
+    Footprints.push_back({type,data,spacing,bib,std::move(merged)});
+    return &Footprints.back();
+}
 bool ReservingSpace=false;
 void Trace(HouseClass* house,BuildingTypeClass* type,const char* phase,CellStruct cell=CellStruct::Empty,int detail=0) {
     if(Reports>=192)return;++Reports;
@@ -96,15 +149,12 @@ struct Facts {
         return 0;
     }
 };
-bool InRect(CellStruct cell,CellStruct origin,int width,int height) {
-    return cell.X>=origin.X && cell.Y>=origin.Y && cell.X<origin.X+width && cell.Y<origin.Y+height;
-}
 bool GroundOpen(CellStruct at,SpeedType speed) {
     auto* cell=MapClass::Instance.TryGetCellAt(at);
     return cell && cell->MapCoords==at && MapClass::Instance.IsWithinUsableArea(at,false)
         && cell->IsClearToMove(speed,true,true,-1,MovementZone::Normal,-1,cell->ContainsBridge());
 }
-bool KeepsProductionAccess(HouseClass* house,CellStruct at,int width,int height) {
+bool KeepsProductionAccess(HouseClass* house,BuildingTypeClass* product,CellStruct at,int width,int height) {
     for(auto* building:house->Buildings) {
         if(!Owned(building,house) || building->InLimbo)continue;
         const auto* type=building->Type;
@@ -115,12 +165,12 @@ bool KeepsProductionAccess(HouseClass* house,CellStruct at,int width,int height)
         if(at.X>origin.X+w+2 || at.Y>origin.Y+bib+2 || at.X+width<origin.X-2 || at.Y+height<origin.Y-2)continue;
         // A bib is an engine-defined apron, not an invented universal factory
         // exit. Keep it clear and preserve at least one existing passable side.
-        if(bib>h && at.X<origin.X+w && at.X+width>origin.X && at.Y<origin.Y+bib && at.Y+height>origin.Y+h)return false;
+        if(bib>h && AIConstructionPlanner::OverlapsRect(product,at,{origin.X,origin.Y+h,w,bib-h}))return false;
         const auto speed=type->Factory==AbstractType::InfantryType?SpeedType::Foot:SpeedType::Track;
         bool before=false,after=false;
         const auto sample=[&](CellStruct p) {
             if(!GroundOpen(p,speed))return;
-            before=true;if(!InRect(p,at,width,height))after=true;
+            before=true;if(!AIConstructionPlanner::ContainsCell(product,at,p))after=true;
         };
         for(int x=-1;x<=w;++x){sample({short(origin.X+x),short(origin.Y-1)});sample({short(origin.X+x),short(origin.Y+bib)});}
         for(int y=0;y<bib;++y){sample({short(origin.X-1),short(origin.Y+y)});sample({short(origin.X+w),short(origin.Y+y)});}
@@ -137,8 +187,6 @@ bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spaci
     const int w=type->GetFoundationWidth(),h=type->GetFoundationHeight(false);
     if(w<=0 || h<=0)return false;
     if(!AIMapAdaptation::AllowsSite(house,type,at,ReservingSpace))return false;
-    RectangleStruct rectangle{at.X-spacing,at.Y-spacing,w+2*spacing,h+2*spacing};
-    using Area=bool(__thiscall*)(MapClass*,RectangleStruct*,int);
     using Proximity=bool(__thiscall*)(HouseClass*,BuildingTypeClass*,CellStruct*);
     // Exact native acceptance interfaces from 5069CD..506A38; never replace
     // legal foundations, ownership proximity or height with our layout score.
@@ -154,10 +202,10 @@ bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spaci
         }
         if(!withinNavalRange)return false;
     }
-    if(!reinterpret_cast<Area>(0x586780)(&map,&rectangle,house->ArrayIndex)
+    if(!AIConstructionPlanner::IsAreaFree(house,type,at,spacing)
         || !type->CanCreateHere(at,house) || (!type->Naval && std::abs(level-int(target->Level))>=3)
         || (!type->Naval && !reinterpret_cast<Proximity>(0x50B760)(house,type,&at)))return false;
-    return KeepsProductionAccess(house,at,w,h);
+    return KeepsProductionAccess(house,type,at,w,h);
 }
 int Spacing(BuildingTypeClass* type,int stage) {
     if(type->Naval)return 1; // Native Nearby_Location reserves width/height +2.
@@ -268,10 +316,52 @@ AIConstructionPlanner::SiteResult AIConstructionPlanner::FindSite(HouseClass* ho
         search={};search.Type=type->ArrayIndex;search.Buildings=house->Buildings.Count;
         search.Boundary=house->Base.Cells_24.Count;search.Center=origin;search.LocalOnly=local;
     }
+    const bool refinery=!type->Naval && Member(type,RulesClass::Instance->BuildRefinery);
+    if(refinery && search.OreScan<1089)search.Result=SiteResult::Pending;
+    // Sample a 65x65-cell region at two-cell intervals. One representative
+    // per eight-cell tile prevents a dense ore field consuming every slot.
+    // Sampling and legal probes consume the existing shared house budget.
+    while(refinery && search.OreScan<1089 && ext->AIConstructionBudget>0) {
+        const int i=search.OreScan++,x=i%33*2-32,y=i/33*2-32;
+        --ext->AIConstructionBudget;
+        const CellStruct at{short(origin.X+x),short(origin.Y+y)};
+        auto* cell=MapClass::Instance.TryGetCellAt(at);
+        if(cell && cell->MapCoords==at && MapClass::Instance.IsWithinUsableArea(at,false)
+            && cell->GetContainedTiberiumValue()>0) {
+            const int slot=std::min(7,(x+32)/8)+8*std::min(7,(y+32)/8);
+            search.Ore[slot]=at;
+        }
+    }
+    if(refinery && search.OreScan<1089)return SiteResult::Pending;
+    const bool hasOre=refinery && std::any_of(search.Ore.begin(),search.Ore.end(),[](auto p){return p!=CellStruct{};});
+    const auto choose=[&](CellStruct at,int spacing) {
+        if(!hasOre) {search.BestCell=at;search.BestSpacing=spacing;return;}
+        const int x=at.X*2+type->GetFoundationWidth(),y=at.Y*2+type->GetFoundationHeight(true);
+        int distance=INT_MAX;
+        for(const auto ore:search.Ore)if(ore!=CellStruct{}) {
+            const int dx=x-ore.X*2-1,dy=y-ore.Y*2-1;
+            distance=std::min(distance,dx*dx+dy*dy);
+        }
+        if(search.FirstLegal<0)search.FirstLegal=search.Checked;
+        if(search.BestCell==CellStruct::Empty || distance<search.BestDistance) {
+            search.BestCell=at;search.BestDistance=distance;search.BestSpacing=spacing;
+        }
+    };
+    const auto publish=[&]() {
+        result=search.BestCell;search.Result=SiteResult::Found;
+        AIBaseGrowth::RecordSite(house,type,result);AIBaseGrowth::SiteRecovered(house,type);
+        Trace(house,type,hasOre?"refinery-near-ore":"site-selected",result,hasOre?search.BestDistance:search.BestSpacing);
+        return SiteResult::Found;
+    };
+    if(search.Result==SiteResult::Found && search.BestCell!=CellStruct::Empty && ext->AIConstructionBudget>0) {
+        --ext->AIConstructionBudget;
+        if(Candidate(house,type,search.BestCell,search.BestSpacing))return publish();
+        search.BestCell=CellStruct::Empty;search.BestDistance=INT_MAX;search.FirstLegal=-1;
+    }
     search.Result=SiteResult::Pending;
     if(local && preferred!=CellStruct::Empty && ext->AIConstructionBudget>0) {
         --ext->AIConstructionBudget;
-        if(Candidate(house,type,preferred,Spacing(type,Stages()-1))) {result=preferred;search.Result=SiteResult::Found;return SiteResult::Found;}
+        if(Candidate(house,type,preferred,Spacing(type,Stages()-1))) {choose(preferred,Spacing(type,Stages()-1));if(!hasOre)return publish();}
     }
     if(ext->AIConstructionBudget>0 && search.RetryCell!=CellStruct::Empty && Unsorted::CurrentFrame>=search.RetryFrame) {
         --ext->AIConstructionBudget;
@@ -284,21 +374,51 @@ AIConstructionPlanner::SiteResult AIConstructionPlanner::FindSite(HouseClass* ho
         }
     }
     while(ext->AIConstructionBudget>0) {
+        if(search.BestCell!=CellStruct::Empty && (!hasOre || search.Checked-search.FirstLegal>=128)) {
+            --ext->AIConstructionBudget;
+            if(Candidate(house,type,search.BestCell,search.BestSpacing))return publish();
+            search.BestCell=CellStruct::Empty;search.BestDistance=INT_MAX;search.FirstLegal=-1;
+            if(ext->AIConstructionBudget<=0)return SiteResult::Pending;
+        }
         if(search.Radius>(search.LocalOnly?12:RadiusLimit)) {
+            if(search.BestCell!=CellStruct::Empty) {
+                --ext->AIConstructionBudget;
+                if(Candidate(house,type,search.BestCell,search.BestSpacing))return publish();
+                search.BestCell=CellStruct::Empty;search.BestDistance=INT_MAX;search.FirstLegal=-1;
+            }
             AIBaseGrowth::NoLocalSpace(house,type);
             search.Stage=search.Anchor=search.Offset=search.Radius=search.Ring=search.Checked=0;
             Defer(house,type->ArrayIndex,"no-layout-this-pass");return SiteResult::Deferred;
         }
-        const int spacing=Spacing(type,search.Stage);
-        const auto at=NextCandidate(house,type,search);
-        --ext->AIConstructionBudget;++search.Checked;
+        int spacing=Spacing(type,search.Stage);
+        CellStruct at;
+        if(hasOre && search.OreCandidate<512) {
+            const int i=search.OreCandidate++;
+            const auto ore=search.Ore[i/8];
+            --ext->AIConstructionBudget;++search.Checked;
+            if(ore==CellStruct{})continue;
+            static constexpr int dx[]{-1,0,1,1,1,0,-1,-1},dy[]{-1,-1,-1,0,1,1,1,0};
+            spacing=Spacing(type,Stages()-1);
+            const int w=type->GetFoundationWidth(),h=type->GetFoundationHeight(true);
+            at={short(ore.X+(dx[i%8]<0?-w-spacing:dx[i%8]>0?1+spacing:-w/2)),
+                short(ore.Y+(dy[i%8]<0?-h-spacing:dy[i%8]>0?1+spacing:-h/2))};
+            // Expansion foundations retain their local search radius.
+            if(local && (std::abs(int(at.X)-origin.X)>12 || std::abs(int(at.Y)-origin.Y)>12))continue;
+        } else {
+            at=NextCandidate(house,type,search);
+            --ext->AIConstructionBudget;++search.Checked;
+        }
         if(Candidate(house,type,at,spacing)) {
-            result=at;search.Checked=0;search.Result=SiteResult::Found;
-            AIBaseGrowth::RecordSite(house,type,result);
-            AIBaseGrowth::SiteRecovered(house,type);
-            Trace(house,type,"site-selected",at,spacing);return SiteResult::Found;
+            choose(at,spacing);
+            if(!hasOre)return publish();
         }
         if(search.Checked>=MaxPassChecks) {
+            if(search.BestCell!=CellStruct::Empty) {
+                // Revalidate on the next call if this frame's budget is spent.
+                search.FirstLegal=search.Checked-128;
+                if(ext->AIConstructionBudget>0)continue;
+                return SiteResult::Pending;
+            }
             // Resume after the last tested candidate on the next review;
             // a bounded pass is not proof that the entire map is unbuildable.
             search.Checked=0;
@@ -361,7 +481,10 @@ BaseNodeClass* AIConstructionPlanner::Select(HouseClass* house,bool(*eligible)(H
         if(!essential && !protectBasics())return nullptr;
         if(Special(type)){Trace(house,type,"native-special-demand",node.MapCoords,priority);return &node;}
         CellStruct origin,preferred;const bool local=AIBaseGrowth::PreferredSite(house,type,origin,preferred);
-        if(node.MapCoords!=CellStruct::Empty && (!local || node.MapCoords==preferred) && Candidate(house,type,node.MapCoords,Spacing(type,Stages()-1)))return &node;
+        // Refineries also review pre-generated coordinates once. Thereafter
+        // FindSite reuses its selected cell until layout/placement invalidates it.
+        const bool refinery=!type->Naval && Member(type,rules->BuildRefinery);
+        if(!refinery && node.MapCoords!=CellStruct::Empty && (!local || node.MapCoords==preferred) && Candidate(house,type,node.MapCoords,Spacing(type,Stages()-1)))return &node;
         CellStruct site;
         const auto status=FindSite(house,type,site);
         if(status==SiteResult::Found){node.MapCoords=site;Trace(house,type,"demand-selected",site,priority);return &node;}
@@ -371,10 +494,56 @@ BaseNodeClass* AIConstructionPlanner::Select(HouseClass* house,bool(*eligible)(H
     state->AIConstructionReviewFrame=Unsorted::CurrentFrame+(added?1:60);
     return nullptr;
 }
+void AIConstructionPlanner::ResetFootprints() {Footprints.clear();FootprintReports=0;}
+bool AIConstructionPlanner::IsAreaFree(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spacing,bool bib) {
+    if(Custom(type))if(const auto* shape=Shape(type,spacing,bib)) {
+        for(size_t i=0;i<shape->Rows.size();) {
+            const auto row=shape->Rows[i];size_t next=i+1;
+            while(next<shape->Rows.size() && shape->Rows[next].Y==shape->Rows[next-1].Y+1
+                && shape->Rows[next].X==row.X && shape->Rows[next].End==row.End)++next;
+            RectangleStruct rect{at.X+row.X,at.Y+row.Y,row.End-row.X,shape->Rows[next-1].Y-row.Y+1};
+            if(!TerrainTypeExt::IsAreaFreeForAI(&MapClass::Instance,&rect,house->ArrayIndex))return false;
+            i=next;
+        }
+        return true;
+    }
+    RectangleStruct rect{at.X-spacing,at.Y-spacing,type->GetFoundationWidth()+2*spacing,type->GetFoundationHeight(bib)+2*spacing};
+    return TerrainTypeExt::IsAreaFreeForAI(&MapClass::Instance,&rect,house->ArrayIndex);
+}
+bool AIConstructionPlanner::OverlapsRect(BuildingTypeClass* type,CellStruct at,const RectangleStruct& rect) {
+    if(Custom(type))if(const auto* shape=Shape(type,0,false)) {
+        for(const auto row:shape->Rows)
+            if(at.Y+row.Y>=rect.Y && at.Y+row.Y<rect.Y+rect.Height && at.X+row.X<rect.X+rect.Width && at.X+row.End>rect.X)return true;
+        return false;
+    }
+    return at.X<rect.X+rect.Width && at.X+type->GetFoundationWidth()>rect.X && at.Y<rect.Y+rect.Height && at.Y+type->GetFoundationHeight(false)>rect.Y;
+}
+bool AIConstructionPlanner::ContainsCell(BuildingTypeClass* type,CellStruct at,CellStruct cell) {
+    return OverlapsRect(type,at,{cell.X,cell.Y,1,1});
+}
+bool AIConstructionPlanner::Overlaps(BuildingTypeClass* ta,CellStruct a,BuildingTypeClass* tb,CellStruct b,bool bib) {
+    const bool bounds=a.X<b.X+tb->GetFoundationWidth() && a.Y<b.Y+tb->GetFoundationHeight(bib)
+        && b.X<a.X+ta->GetFoundationWidth() && b.Y<a.Y+ta->GetFoundationHeight(bib);
+    if(!bounds || (!Custom(ta) && !Custom(tb)))return bounds;
+    const auto* left=Shape(ta,0,bib);const auto* right=Shape(tb,0,bib);
+    if(!left || !right)return bounds;
+    size_t i=0,j=0;
+    while(i<left->Rows.size() && j<right->Rows.size()) {
+        const auto x=left->Rows[i],y=right->Rows[j];
+        if(a.Y+x.Y<b.Y+y.Y){++i;continue;}
+        if(a.Y+x.Y>b.Y+y.Y){++j;continue;}
+        if(a.X+x.X<b.X+y.End && b.X+y.X<a.X+x.End)return true;
+        if(a.X+x.End<=b.X+y.X)++i;else ++j;
+    }
+    return false;
+}
 void AIConstructionPlanner::ReportConfig() {
+    ResetFootprints();
+    Debug::Log("[AIPlanner] revision=3 foundation=ares-cell-list shape-cache=256 max-dimension=64 fallback=rectangle frame=%d pid=%lu tick=%lu\n",
+        Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
     Reports=0;
     const auto* rules=RulesExt::Global();
-    Debug::Log("[AIPlanner] revision=1 state=%s auto-plan-only=1 compact=%d budget=%d retry=%d sell-for-space=0 frame=%d pid=%lu tick=%lu\n",
+    Debug::Log("[AIPlanner] revision=2 state=%s auto-plan-only=1 compact=%d budget=%d retry=%d ore-radius=32 ore-samples=1089 ore-slots=64 compare-after-legal=128 terrain-context=shared sell-for-space=0 frame=%d pid=%lu tick=%lu\n",
         rules->AIBuildingPlanner?"ready":"disabled",int(rules->AIBuildingPlannerCompact.Get()),
         rules->AIBuildingPlannerSearchBudget.Get(),rules->AIBuildingPlannerRetryDelay.Get(),Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
 }

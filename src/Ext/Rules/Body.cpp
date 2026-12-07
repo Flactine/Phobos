@@ -1,4 +1,10 @@
+#include <Misc/AICombatDeploy.h>
+#include <Misc/AIPermanentDefense.h>
+#include <Misc/AICombatSupport.h>
 #include <Misc/AIReactiveDefense.h>
+#include <Misc/AITaskObserver.h>
+#include <Misc/AITaskRegistry.h>
+#include <Misc/AITaskArbiter.h>
 #include "Body.h"
 #include <Misc/AIConstructionPlanner.h>
 #include <Misc/AITechRoutes.h>
@@ -118,6 +124,12 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 	AIGarrisonDefense::LoadRules(pINI);
 	AIMapAdaptation::LoadRules(pINI);
 	AIReactiveDefense::LoadRules(pINI);
+	AITaskRegistry::LoadRules(pINI);
+	AITaskArbiter::LoadRules(pINI);
+	AICombatSupport::LoadRules(pINI);
+	AICombatDeploy::LoadRules(pINI);
+	AIPermanentDefense::LoadRules(pINI);
+	AITaskObserver::LoadRules(pINI);
 	AircraftLandingRulesLoaded();
 }
 

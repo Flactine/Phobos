@@ -1,4 +1,5 @@
 #pragma once
+struct AIProductionOffer;
 class CCINIClass;
 class HouseClass;
 class BuildingClass;
@@ -23,6 +24,9 @@ public:
     static bool DefenseTypeValue(HouseClass* house, BuildingTypeClass* type, int role, int& value);
     static bool DefenseValue(BuildingClass* building, int role, int& value);
     static TechnoTypeClass* ChooseProduction(BuildingClass* producer, TechnoTypeClass* ordinary);
+    static bool ProposeProduction(BuildingClass* producer, TechnoTypeClass* ordinary, AIProductionOffer& offer);
+    static unsigned long long CommitProduction(const AIProductionOffer& offer);
+    static void AcceptOrdinaryTurn(BuildingClass* producer);
     static void OnExit(BuildingClass* producer, FootClass* product);
     static bool Reserved(FootClass* unit);
     static void ObserveDamage(TechnoClass* target, TechnoClass* attacker, int damage);

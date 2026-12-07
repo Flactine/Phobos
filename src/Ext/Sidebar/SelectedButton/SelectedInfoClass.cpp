@@ -687,6 +687,21 @@ bool SelectedInfoClass::ScrollRight()
 
 namespace
 {
+	bool SelectYardSkin(BuildingTypeClass* type)
+	{
+		if (RulesClass::Instance->BuildConst.FindItemIndex(type) < 0)
+			return false;
+
+		const auto module = GetModuleHandleA("Kaleidoscope.dll");
+		if (!module)
+			return false;
+
+		using SelectSkin = HRESULT(__stdcall*)(const BuildingTypeClass*);
+		static const auto select = reinterpret_cast<SelectSkin>(
+			GetProcAddress(module, "_Kaleidoscope_Sidebar_SelectYardSkin@4"));
+		return select && select(type) == S_OK;
+	}
+
 	bool SelectKaleidoscopeFactoryTab(int page)
 	{
 		const auto module = GetModuleHandleA("Kaleidoscope.dll");
@@ -743,11 +758,11 @@ DEFINE_HOOK(0x5F46AE, ObjectClass_Select, 0x7)
 
 	SelectedInfoClass::Instance.ShouldUpdate = true;
 
-	if (RulesExt::Global()->SetTabBySelectingFactory && pThis->WhatAmI() == AbstractType::Building && pThis->GetOwningHouse()->IsCurrentPlayer())
+	if (pThis->WhatAmI() == AbstractType::Building && pThis->GetOwningHouse()->IsCurrentPlayer())
 	{
 		const auto type = specific_cast<BuildingClass*>(pThis)->Type;
-		const auto typeExt = BuildingTypeExt::Fetch(type);
-		SelectFactoryProductionTab(type, typeExt->SetTabBySelecting);
+		if (!SelectYardSkin(type) && RulesExt::Global()->SetTabBySelectingFactory)
+			SelectFactoryProductionTab(type, BuildingTypeExt::Fetch(type)->SetTabBySelecting);
 	}
 
 	if (!Phobos::Config::ShowFlashOnSelecting)

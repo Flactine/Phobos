@@ -151,6 +151,12 @@
     <ClCompile Include="src\Misc\AIReactiveDefense.cpp" />
     <ClCompile Include="src\Misc\AITechRoutes.cpp" />
     <ClCompile Include="src\Misc\AIBaseGrowth.cpp" />
+    <ClCompile Include="src\Misc\AITaskArbiter.cpp" />
+    <ClCompile Include="src\Misc\AICombatSupport.cpp" />
+    <ClCompile Include="src\Misc\AIPermanentDefense.cpp" />
+    <ClCompile Include="src\Misc\AICombatDeploy.cpp" />
+    <ClCompile Include="src\Misc\AITaskRegistry.cpp" />
+    <ClCompile Include="src\Misc\AITaskObserver.cpp" />
     <ClCompile Include="src\Misc\Pathfinding.cpp" />
     <ClCompile Include="src\Misc\BridgeLookup.cpp" />
     <ClCompile Include="src\Ext\Unit\Hooks.AutoRepair.cpp" />
@@ -654,6 +660,12 @@
     <ClInclude Include="src\Misc\AIReactiveDefense.h" />
     <ClInclude Include="src\Misc\AITechRoutes.h" />
     <ClInclude Include="src\Misc\AIBaseGrowth.h" />
+    <ClInclude Include="src\Misc\AITaskArbiter.h" />
+    <ClInclude Include="src\Misc\AICombatSupport.h" />
+    <ClInclude Include="src\Misc\AIPermanentDefense.h" />
+    <ClInclude Include="src\Misc\AICombatDeploy.h" />
+    <ClInclude Include="src\Misc\AITaskRegistry.h" />
+    <ClInclude Include="src\Misc\AITaskObserver.h" />
     <ClInclude Include="src\Misc\SHPScale.h" />
     <ClInclude Include="src\Misc\PlaceBuildingIdentity.h" />
     <ClInclude Include="src\Utilities\AresFunctions.h" />

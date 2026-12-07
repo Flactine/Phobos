@@ -96,6 +96,7 @@ public:
 	int AIDefensePlaceAttempts;
 	std::vector<CellStruct> AIDefenseAbandonedNodes;
 
+	static void ResetAIDefenseDispatch();
 	void UpdateAIDefenseProduction();
 	bool TryStartAIDefenseProduction(const BaseNodeClass& node);
 	void ClearAIDefenseFactory();

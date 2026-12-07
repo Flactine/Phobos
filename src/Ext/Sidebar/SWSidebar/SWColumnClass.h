@@ -5,6 +5,8 @@
 
 #include <vector>
 
+struct SWSidebarSkin;
+
 class SWColumnClass : public GadgetClass
 {
 public:
@@ -18,7 +20,7 @@ public:
 	virtual void OnMouseLeave() override;
 	virtual bool Clicked(DWORD* pKey, GadgetFlag flags, int x, int y, KeyModifier modifier) override;
 
-	void DrawInfo() const;
+	void DrawInfo(const SWSidebarSkin& skin) const;
 	bool AddButton(int superIdx);
 	bool RemoveButton(int superIdx);
 	void ClearButtons(bool remove = true);

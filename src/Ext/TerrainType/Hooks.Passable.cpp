@@ -104,12 +104,18 @@ namespace FindBuildLocationTemp
 }
 
 // Set the global flag when calling this from evaluating building locations for AI.
-static bool __fastcall MapClass_IsAreaFree_Wrapper(MapClass* pThis, void* _, RectangleStruct* pRect, int houseID)
+bool TerrainTypeExt::IsAreaFreeForAI(MapClass* pThis, RectangleStruct* pRect, int houseID)
 {
+	const bool previous = FindBuildLocationTemp::EvaluatingBuildLocation;
 	FindBuildLocationTemp::EvaluatingBuildLocation = true;
 	const bool result = pThis->IsAreaFree(pRect, houseID);
-	FindBuildLocationTemp::EvaluatingBuildLocation = false;
+	FindBuildLocationTemp::EvaluatingBuildLocation = previous;
 	return result;
+}
+
+static bool __fastcall MapClass_IsAreaFree_Wrapper(MapClass* pThis, void*, RectangleStruct* pRect, int houseID)
+{
+	return TerrainTypeExt::IsAreaFreeForAI(pThis, pRect, houseID);
 }
 
 DEFINE_FUNCTION_JUMP(CALL, 0x5069DB, MapClass_IsAreaFree_Wrapper);

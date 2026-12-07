@@ -1,4 +1,5 @@
 #include "AIRetarget.h"
+#include "AICombatSupport.h"
 #include <AircraftClass.h>
 #include <BuildingClass.h>
 #include <InfantryClass.h>
@@ -128,6 +129,7 @@ namespace
 
     bool ReadContext(TeamClass* team, Context& c)
     {
+        if (AICombatSupport::OwnsTeam(team)) return false;
         if (!team || !team->Owner || team->Owner->IsControlledByHuman() || !team->FirstUnit
             || !team->CurrentScript || !team->CurrentScript->Type || team->StepCompleted
             || team->IsSuspended || team->IsReforming || team->NeedsReGrouping || team->IsLeavingMap)
@@ -588,8 +590,40 @@ namespace
 bool AIRetarget::Update(TeamClass* team)
 {
     auto const ext = TeamExt::Fetch(team);
+    if (AICombatSupport::UpdateTeam(team))
+    {
+        if (AICombatSupport::HoldingTeam(team)) return true;
+        ext->RetargetPaused = false; ext->RetargetDispatch = true;
+        ext->RetargetDispatchFrame = Now(); ext->RetargetDispatchBlocked = false;
+        return false;
+    }
     Context c;
     FrameBudget();
+    if (ext->RetargetSupportDispatch)
+    {
+        const auto script = team->CurrentScript;
+        const bool same = script && script->Type && script->Type->ArrayIndex == ext->RetargetScriptID
+            && script->CurrentMission == ext->RetargetLine && !team->StepCompleted;
+        if (same && ext->RetargetDispatch)
+        {
+            // Finish restoring members even if the previous target died and
+            // native attack selection is still finding a replacement Focus.
+            // This also works when ordinary retargeting is disabled for a team.
+            if (ext->RetargetDispatchFrame != Now())
+            {
+                if (!ext->RetargetDispatchBlocked)
+                {
+                    ext->RetargetDispatch = false; ext->RetargetSupportDispatch = false;
+                }
+                ext->RetargetDispatchBlocked = false; ext->RetargetDispatchFrame = Now();
+            }
+            if (ext->RetargetSupportDispatch) return false;
+        }
+        else
+        {
+            ext->RetargetDispatch = false; ext->RetargetSupportDispatch = false;
+        }
+    }
     if (!ReadContext(team, c))
     {
         ext->RetargetPaused = false; ext->RetargetDispatch = false;
@@ -626,7 +660,8 @@ bool AIRetarget::AllowOrders(TeamClass* team, FootClass* member)
     if (!ext->RetargetDispatch || member->Target == team->Focus) return true;
     // Let native regrouping bring late members into the attack before touching
     // their destination. The native per-member loop performs the same gate.
-    if (!ScriptExt::IsUnitAvailable(member, true) || !member->IsInitiated) return true;
+    const bool supportAircraft = ext->RetargetSupportDispatch && member->WhatAmI() == AbstractType::Aircraft;
+    if (!ScriptExt::IsUnitAvailable(member, true) || (!member->IsInitiated && !supportAircraft)) return true;
     FrameBudget();
     if (Orders <= 0) { ext->RetargetDispatchBlocked = true; return false; }
     --Orders; ++Counts.Updates;
@@ -637,6 +672,27 @@ bool AIRetarget::AllowOrders(TeamClass* team, FootClass* member)
     member->SetDestination(nullptr, false);
     member->SetTarget(team->Focus);
     return true;
+}
+
+void AIRetarget::RedirectSupport(TeamClass* team, AbstractClass* target)
+{
+    Forget(team);
+    team->Focus = target; team->QueuedFocus = target;
+    const auto ext = TeamExt::Fetch(team);
+    ext->RetargetPaused = false; ext->RetargetDispatch = true;
+    ext->RetargetSupportDispatch = true;
+    ext->RetargetDispatchFrame = Now(); ext->RetargetDispatchBlocked = true;
+    ext->RetargetFocusID = target ? target->UniqueID : 0;
+    ext->RetargetScriptID = team->CurrentScript && team->CurrentScript->Type ? team->CurrentScript->Type->ArrayIndex : -1;
+    ext->RetargetLine = team->CurrentScript ? team->CurrentScript->CurrentMission : -1;
+    ext->RetargetLastSwitch = Now(); ext->RetargetNextReview = Now() + Config.Interval;
+}
+
+bool AIRetarget::TakeSupportOrderBudget()
+{
+    FrameBudget();
+    if (Orders <= 0) return false;
+    --Orders; ++Counts.Updates; return true;
 }
 
 void AIRetarget::Forget(TeamClass* team)

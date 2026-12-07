@@ -1,6 +1,8 @@
 ﻿#pragma once
 #include <GadgetClass.h>
 
+struct SWSidebarSkin;
+
 class ToggleSWButtonClass : public GadgetClass
 {
 public:
@@ -14,7 +16,7 @@ public:
 	virtual void OnMouseLeave() override;
 	virtual bool Action(GadgetFlag flags, DWORD* pKey, KeyModifier modifier) override;
 
-	void DrawInfo() const;
+	void DrawInfo(const SWSidebarSkin& skin) const;
 	void UpdatePosition();
 
 	static bool SwitchSidebar();

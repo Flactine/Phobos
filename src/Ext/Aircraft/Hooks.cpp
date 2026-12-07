@@ -516,6 +516,7 @@ namespace
 		int Mission=0,Status=0;bool Dock=false;
 		unsigned LinkLosses=0,LandingFrames=0,TakeoffFrames=0;bool Linked=false;
 		int Parked=-1;bool PostWarned=false;
+        int PostMin=0,PostMax=0,PostSign=0,PostReversals=0,Transitions=0;
 	};
 	std::unordered_map<unsigned,LandingTrace> LandingTraces;
 	std::unordered_map<unsigned,unsigned> LandingCycles;
@@ -544,9 +545,9 @@ namespace
 		trace.TypeID[sizeof(trace.TypeID)-1]='\0';
 		trace.Mission=int(aircraft->CurrentMission);trace.Status=aircraft->MissionStatus;trace.Dock=aircraft->DockNowHeadingTo!=nullptr;
 		trace.Linked=aircraft->ContainsLink(aircraft->DockNowHeadingTo);
-		if(aircraft->CurrentMission==Mission::Guard)trace.Parked=Unsorted::CurrentFrame;
+		if(aircraft->CurrentMission==Mission::Guard || aircraft->CurrentMission==Mission::Sleep || aircraft->CurrentMission==Mission::Area_Guard) {trace.Parked=Unsorted::CurrentFrame;trace.PostMin=trace.PostMax=height;}
 		LandingTraces.emplace(id,trace);
-		Debug::Log("[AircraftLanding] revision=6 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d linked=%d pid=%lu tick=%lu\n",
+		Debug::Log("[AircraftLanding] revision=7 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d linked=%d pid=%lu tick=%lu\n",
 			id, aircraft->Type->ID, Unsorted::CurrentFrame, int(aircraft->CurrentMission), int(aircraft->QueuedMission),
 			aircraft->MissionStatus, aircraft->GetHeight(), loco->FlightLevel, distance, loco->CurrentSpeed,
 			loco->IsLanding, loco->IsTakingOff, loco->IsElevating, aircraft->Team != nullptr,
@@ -559,7 +560,7 @@ void AircraftLandingRulesLoaded()
 {
 	LandingReports = 0;LandingWindowFrame=Unsorted::CurrentFrame;
 	LandingTraces.clear();LandingCycles.clear();LandingTypeReports.clear();
-	Debug::Log("[AircraftLanding] revision=6 state=ready final-approach=native handoff=enter-dock-with-or-without-link trace-start=last-three-cells-or-landing post-touchdown-window=120 guard-probe-every=16 minimum-descent-step=20 diagnostics=performance-collector limit-per-3600-frames=64 quota-per-type=16 cycles-per-aircraft=4 outcomes=1 removal-state=last-live-sample pid=%lu tick=%lu\n",
+	Debug::Log("[AircraftLanding] revision=7 state=ready final-approach=native handoff=enter-dock-with-or-without-link trace-start=last-three-cells-or-landing post-touchdown-window=1200 parked-probe=sleep-guard-area-guard every=16 minimum-descent-step=20 diagnostics=performance-collector limit-per-3600-frames=64 quota-per-type=16 cycles-per-aircraft=4 outcomes=1 removal-state=last-live-sample pid=%lu tick=%lu\n",
 		GetCurrentProcessId(), GetTickCount());
 }
 
@@ -571,13 +572,16 @@ void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 	if(!collector || !*collector->Enabled){LandingTraces.clear();return;}
 	if(!removed && !LandingTraces.contains(aircraft->UniqueID)
 		&& ((Unsorted::CurrentFrame+aircraft->UniqueID)&15)==0
-		&& aircraft->IsAlive && aircraft->Health>0 && aircraft->Type->AirportBound && aircraft->CurrentMission==Mission::Guard && aircraft->DockNowHeadingTo)
+		&& aircraft->IsAlive && aircraft->Health>0 && aircraft->Type->AirportBound
+        && (aircraft->CurrentMission==Mission::Guard || aircraft->CurrentMission==Mission::Sleep || aircraft->CurrentMission==Mission::Area_Guard)
+        && aircraft->DockNowHeadingTo)
 	{
 		// A stall may begin AFTER touchdown, outside Enter/Nearing_Target.
 		// Sample the existing aircraft update, never scan the aircraft array.
 		if(const auto fly=locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
-			fly && (fly->IsLanding || fly->IsTakingOff) && aircraft->GetHeight()>aircraft->Landing_Altitude()
-			&& aircraft->DistanceFrom3D(aircraft->DockNowHeadingTo)<768)
+			fly && (fly->IsLanding || fly->IsTakingOff || aircraft->GetHeight()!=aircraft->Landing_Altitude())
+            && Point2D{aircraft->Location.X,aircraft->Location.Y}.DistanceFrom(
+                Point2D{aircraft->DockNowHeadingTo->Location.X,aircraft->DockNowHeadingTo->Location.Y})<768)
 			ReportLandingHandoff(aircraft,fly,0);
 	}
 	const auto it=LandingTraces.find(aircraft->UniqueID);if(it==LandingTraces.end())return;
@@ -586,7 +590,7 @@ void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 		// Native Aircraft::~AircraftClass clears Type before BOTH late DTOR
 		// hooks (4141FA/41426D). Only the still-live base object's ID was read
 		// above; do not call GetHeight/locomotion/type APIs during teardown.
-		Debug::Log("[AircraftLanding] revision=6 phase=removed id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d removal-state=last-live-sample pid=%lu tick=%lu\n",
+		Debug::Log("[AircraftLanding] revision=7 phase=removed id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d removal-state=last-live-sample pid=%lu tick=%lu\n",
 			it->first,t.TypeID,elapsed,t.LastHeight,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,t.Mission,t.Status,int(t.Dock),
 			Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
 		LandingTraces.erase(it);return;
@@ -596,25 +600,40 @@ void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 	if(sign && t.Sign && sign!=t.Sign)++t.Reversals;
 	if(sign)t.Sign=sign;t.LastHeight=height;t.MinHeight=std::min(t.MinHeight,height);t.MaxHeight=std::max(t.MaxHeight,height);
 	const auto facing=unsigned(aircraft->PrimaryFacing.Current().Raw);if(facing!=t.Facing)++t.FacingChanges;t.Facing=facing;
-	t.Mission=int(aircraft->CurrentMission);t.Status=aircraft->MissionStatus;t.Dock=aircraft->DockNowHeadingTo!=nullptr;
+	const bool changed=t.Mission!=int(aircraft->CurrentMission) || t.Status!=aircraft->MissionStatus;
+    t.Mission=int(aircraft->CurrentMission);t.Status=aircraft->MissionStatus;t.Dock=aircraft->DockNowHeadingTo!=nullptr;
+    if(t.Parked>=0) {
+        t.PostMin=std::min(t.PostMin,height);t.PostMax=std::max(t.PostMax,height);
+        if(sign && t.PostSign && sign!=t.PostSign)++t.PostReversals;
+        if(sign)t.PostSign=sign;
+    }
 	const auto loco=locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
 	const bool linked=aircraft->DockNowHeadingTo && aircraft->ContainsLink(aircraft->DockNowHeadingTo);
 	if(t.Linked && !linked)++t.LinkLosses;t.Linked=linked;
 	if(loco){t.LandingFrames+=unsigned(loco->IsLanding);t.TakeoffFrames+=unsigned(loco->IsTakingOff);}
-	const char* phase=nullptr;bool terminal=true;
+	const bool nearDock=aircraft->DockNowHeadingTo && Point2D{aircraft->Location.X,aircraft->Location.Y}.DistanceFrom(
+        Point2D{aircraft->DockNowHeadingTo->Location.X,aircraft->DockNowHeadingTo->Location.Y})<768;
+    const bool parkedMission=aircraft->CurrentMission==Mission::Sleep || aircraft->CurrentMission==Mission::Guard
+        || aircraft->CurrentMission==Mission::Area_Guard || aircraft->CurrentMission==Mission::Enter
+        || aircraft->CurrentMission==Mission::Return || (aircraft->CurrentMission==Mission::Move && !aircraft->Target && nearDock);
+    const char* phase=nullptr;bool terminal=true;
 	if(t.Parked<0 && loco && !loco->IsLanding && !loco->IsTakingOff && loco->CurrentSpeed==0
-        && height==aircraft->Landing_Altitude() && !aircraft->Destination){phase="touchdown";t.Parked=Unsorted::CurrentFrame;terminal=false;}
-	else if(t.Parked>=0 && t.Reversals>=4 && !t.PostWarned){phase="post-touchdown-oscillation";t.PostWarned=true;terminal=false;}
+        && height==aircraft->Landing_Altitude() && !aircraft->Destination){phase="touchdown";t.Parked=Unsorted::CurrentFrame;t.PostMin=t.PostMax=height;t.PostSign=t.PostReversals=0;terminal=false;}
+	else if(t.Parked>=0 && t.PostReversals>=4 && !t.PostWarned){phase="post-touchdown-oscillation";t.PostWarned=true;terminal=false;}
 	else if(aircraft->CurrentMission!=Mission::Enter && aircraft->QueuedMission!=Mission::Enter
-		&& !(t.Parked>=0 && aircraft->CurrentMission==Mission::Guard))phase="mission-changed";
-	else if(t.Parked>=0 && Unsorted::CurrentFrame-t.Parked>=120)phase="post-touchdown-window-end";
-	else if(elapsed>=1800)phase="approach-timeout";
-	else if(elapsed>=600 && !t.Warned) {phase="approach-still-active";t.Warned=true;terminal=false;}
-	if(!phase)return;
-	Debug::Log("[AircraftLanding] revision=6 phase=%s id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d linked=%d link-losses=%u landing-frames=%u takeoff-frames=%u flight-level=%d speed=%.5f landing=%d taking-off=%d pid=%lu tick=%lu\n",
+		&& !(t.Parked>=0 && parkedMission))phase="mission-changed";
+	else if(t.Parked>=0 && Unsorted::CurrentFrame-t.Parked>=1200)phase="post-touchdown-window-end";
+	else if(t.Parked<0 && elapsed>=1800)phase="approach-timeout";
+	else if(t.Parked<0 && elapsed>=600 && !t.Warned) {phase="approach-still-active";t.Warned=true;terminal=false;}
+	if(!phase && t.Parked>=0 && changed && t.Transitions<8) {phase="parked-state-transition";++t.Transitions;terminal=false;}
+    if(!phase)return;
+	Debug::Log("[AircraftLanding] revision=7 phase=%s id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d linked=%d link-losses=%u landing-frames=%u takeoff-frames=%u flight-level=%d speed=%.5f landing=%d taking-off=%d ammo=%d target=%u destination=%u dock-id=%u post-min=%d post-max=%d post-reversals=%d move-dest=%d,%d,%d pid=%lu tick=%lu\n",
 		phase,it->first,t.TypeID,elapsed,height,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,t.Mission,t.Status,
 		int(t.Dock),Unsorted::CurrentFrame,int(t.Linked),t.LinkLosses,t.LandingFrames,t.TakeoffFrames,
 		loco?loco->FlightLevel:-1,loco?loco->CurrentSpeed:0.0,loco?int(loco->IsLanding):0,loco?int(loco->IsTakingOff):0,
+        aircraft->Ammo,aircraft->Target?aircraft->Target->UniqueID:0,aircraft->Destination?aircraft->Destination->UniqueID:0,
+        aircraft->DockNowHeadingTo?aircraft->DockNowHeadingTo->UniqueID:0,t.PostMin,t.PostMax,t.PostReversals,
+        loco?loco->MovingDestination.X:0,loco?loco->MovingDestination.Y:0,loco?loco->MovingDestination.Z:0,
 		GetCurrentProcessId(),GetTickCount());
 	if(terminal)LandingTraces.erase(it);
 }

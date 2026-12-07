@@ -104,3 +104,7 @@ every 3600 logic frames (same per-type/cycle caps). A landed trace remains for
 reversals after touchdown yield a bounded post-touchdown-oscillation event.
 This extends evidence to failures that start after Enter completed; no order,
 position, speed, radio or locomotor flag is written by diagnostics.
+
+## Revision 7
+
+The PID 26564 J16 samples all reached touchdown but left observation at Sleep two frames later. Extend the post-touchdown observer to Sleep/Guard/AreaGuard, monitor relevant near-airport transitions for 1200 frames, use planar proximity for idle probes, and log independent post-touchdown height reversals, ammo and target/destination/dock IDs. Retain bounded quotas and cached-only destructor handling. Movement is unchanged and the bobbing cause remains unresolved. See `../ai-field-fixes/README.md` for session evidence and validation.

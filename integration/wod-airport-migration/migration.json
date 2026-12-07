@@ -1,0 +1,71 @@
+{
+  "real_products": 31,
+  "airport_count": 7,
+  "copies": {
+    "APQ_AI1": "APQ",
+    "SHAD_AI1": "SHAD",
+    "SCHP_AI1": "SCHP",
+    "HELI_AI1": "HELI",
+    "ZEP_AI1": "ZEP",
+    "YDSAH_AI1": "YDSAH",
+    "XUAMBF_AI1": "XUAMB"
+  },
+  "registered_copies": [
+    "APQ_AI1",
+    "SHAD_AI1",
+    "SCHP_AI1",
+    "HELI_AI1",
+    "ZEP_AI1",
+    "YDSAH_AI1"
+  ],
+  "proxy_map": {
+    "FakeJ20": "J20",
+    "FakeSSHIP": "SSHIP",
+    "FakeDISK": "DISK",
+    "FakeAPQ": "APQ",
+    "FakeMGSPH": "MGSPH",
+    "FakeATKCHP": "ATKCHP",
+    "FakeDFG": "DFG",
+    "FakeSHAD": "SHAD",
+    "FakeSUPALLFLYER": "SUPALLFLYER",
+    "FakeHIND": "HIND",
+    "FakePLAGUE": "PLAGUE",
+    "FakePALADIN": "PALADIN",
+    "FakeWZ10": "WZ10",
+    "FakeARES": "ARES",
+    "FakeXUAMBF": "XUAMBF",
+    "FakeWINDY": "WINDY",
+    "AV14Fake": "AV14",
+    "FakeHELI": "HELI",
+    "FakeCMNH2": "CMNH2",
+    "FakeMEGATRON": "MEGATRON",
+    "FakeZEP": "ZEP",
+    "FakeKAZE": "KAZE",
+    "FakeMINERFLY": "MINERFLY",
+    "FakeHLVX": "HLVX",
+    "FakeCRYOCOPTER": "CRYOCOPTER",
+    "FakeAPQ2": "APQ2",
+    "FakeCHOPPER": "CHOPPER",
+    "FakeTENGU": "TENGU",
+    "FakeYDSAH": "YDSAH",
+    "FakeMIGE": "MIGE",
+    "FakeSCHP": "SCHP"
+  },
+  "reference_replacements": {
+    "aimd.ini": 29,
+    "wod-ai-map.ini": 0,
+    "wod-ai-conditions.ini": 0,
+    "wod-soviet-routes.ini": 1
+  },
+  "new_script": "WODDESOSMART-G",
+  "script_registry_key": "260",
+  "notes": [
+    "AV14: corrected unregistered YAAIRC prerequisite to the existing YAAIRF airport."
+  ],
+  "hidden_variants_preserved": [
+    "AV14_Hover",
+    "HIND_Hover",
+    "SHAD_Hover"
+  ],
+  "secret_lab_products_migrated": 3
+}

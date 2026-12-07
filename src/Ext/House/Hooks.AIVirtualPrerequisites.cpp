@@ -68,7 +68,12 @@ DEFINE_HOOK(0x505576, HouseClass_GenerateAIBuildList_SkipHiddenForms, 0x6)
     auto* house = R->EBX<HouseClass*>();
     auto* type = R->ESI<BuildingTypeClass*>();
     AITechRoutes::EnsureSelected(house);
-    return !AITechRoutes::Allows(house,type) || PlaceBuildingIdentity::IsHiddenAIForm(type,house) ? 0x5056C1 : 0;
+	// The native generator can seed its BuildConst prerequisite anchor only
+	// from this candidate set. Keep an owned root even if rebuilding it is denied.
+	// All actual order, CanBuild and final dispatch gates still use Allows().
+	const bool routeAllowed = AITechRoutes::Allows(house,type)
+		|| AITechRoutes::PreservesOwnedPlanningRoot(house,type);
+	return !routeAllowed || PlaceBuildingIdentity::IsHiddenAIForm(type,house) ? 0x5056C1 : 0;
 }
 
 // GenerateAIBuildList has finished writing BaseNodes. The remaining code only

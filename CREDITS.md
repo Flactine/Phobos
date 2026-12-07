@@ -2,6 +2,18 @@
 
 This page lists all the individual contributions to the project by their author.
 
+- **凌风之云awa**:
+  - Mix-ECpack construction yard selection bridge for Kaleidoscope sidebar skins
+  - Mix-ECpack read-only AI task observation, persistent task IDs and diagnostics
+  - Bounded garrison reservation, native command and release/invalidation diagnostics
+  - Mixed-case technology route section lookup and validation diagnostics
+  - Preserving owned construction-yard roots in route-restricted AI plans
+  - War of Dawn Soviet route AI configuration generation and auditing
+  - Shared AI task identities and event-driven managed resource reservations
+  - Bounded managed AI proposal arbitration, waiting priority and soft budgets
+  - Incremental ore-aware refinery placement and shared AI buildable-terrain checks
+  - Event-driven air/ground and joint naval support, spawn-platform attribution, bounded Team lending and restoration
+  - Fixed support pursuit bounds and withdrawal, optional combat deployment, permanent-defense and parked-aircraft diagnostics
 - **Belonit (Gluk-v48)**:
   - Disable empty spawn positions
   - `gamemd.exe` icon customization
@@ -1050,3 +1062,11 @@ This page lists all the individual contributions to the project by their author.
 - **musedash188**:
   - Power requirements for `FactoryPlant`, `SpySat` and `OrePurifier` building facilities
 - **IronShock** - Build range colour fill, ported and optimized from [Phobos-Global-Crisis](https://github.com/IronShock/Phobos-Global-Crisis/commit/40052229e48e68a80808ab736f37293b30a6ee86).
+
+- **凌风之云awa** - Paired real Jumpjet airport production and bounded native AI demand routing, preserving legacy proxy production outside the opt-in path.
+
+- **凌风之云awa** - War of Dawn real Jumpjet and Desolator integration; cached Ares custom-footprint AI placement and reservation checks.
+
+- **凌风之云awa** - Bounded refill of prepared permanent-defense and wall jobs through the existing paid defense slot.
+
+- **凌风之云awa** - Opt-in AI warhead retaliation control and War of Dawn VenusSpecial integration, preserving source attribution; verified VenusSpecial evidence and removed temporary diagnostics.

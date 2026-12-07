@@ -1,3 +1,4 @@
+#include <Ext/TerrainType/Body.h>
 #include <Misc/AIReactiveDefense.h>
 #include "Body.h"
 #include <Ext/Rules/Body.h>
@@ -61,15 +62,14 @@ bool FallbackEnabled(HouseClass* house) {
 }
 bool CanPlaceAt(HouseClass* house, BuildingTypeClass* type, CellStruct cell,
     int spacing, int level, int width, int height) {
+    (void)width;(void)height;
     if(cell==CellStruct::Empty || !MapClass::Instance.IsWithinUsableArea(cell,false))return false;
     if(!AIReactiveDefense::AllowsSite(house,type,cell))return false;
-    RectangleStruct rect {cell.X - spacing, cell.Y - spacing, width + 2 * spacing, height + 2 * spacing};
-    using Buildable = bool(__thiscall*)(MapClass*, RectangleStruct*, int);
     using Spacer = bool(__thiscall*)(HouseClass*, BuildingTypeClass*, CellStruct*);
     // Exact native GetCoordFromBaseCenter acceptance sequence 5069CD..506A38.
     // 50B750 is NOT this function: it is a bare RET in another function and
     // cannot pop these two arguments. IsBaseSpacer starts at 50B760 (RET 8).
-    if (!reinterpret_cast<Buildable>(0x586780)(&MapClass::Instance, &rect, house->ArrayIndex)
+    if (!AIConstructionPlanner::IsAreaFree(house,type,cell,spacing)
         || !type->CanCreateHere(cell, house)) return false;
     const auto* target = MapClass::Instance.TryGetCellAt(cell);
     return target && std::abs(level - int(target->Level)) < 3

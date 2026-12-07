@@ -1,4 +1,5 @@
-﻿#include <Ext/Unit/Footprint.h>
+﻿#include <Misc/AICombatDeploy.h>
+#include <Ext/Unit/Footprint.h>
 #include <TunnelLocomotionClass.h>
 #include <Utilities/TargetEnvironment.h>
 
@@ -41,6 +42,8 @@ DEFINE_HOOK(0x6F9E50, TechnoClass_AI, 0x5)
 	if (pThis->WhatAmI() == AbstractType::Infantry)
 		InfantryExt::Fetch(static_cast<InfantryClass*>(pThis))->UpdateCaptureDelay();
 	TechnoExt::Fetch(pThis)->OnEarlyUpdate();
+	if (pThis->WhatAmI() == AbstractType::Infantry)
+		AICombatDeploy::Update(static_cast<InfantryClass*>(pThis));
 	Footprint::LockParkedCarrierPayload(pThis);
 
 	return 0;

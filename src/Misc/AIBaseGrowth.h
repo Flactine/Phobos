@@ -1,5 +1,6 @@
 #pragma once
 #include <GeneralStructures.h>
+struct AIProductionOffer;
 class CCINIClass;
 class HouseClass;
 class FootClass;
@@ -23,6 +24,8 @@ public:
     static bool Reserved(FootClass* unit);
     static bool HoldDeploymentTeam(TeamClass* team);
     static bool ChooseProduction(BuildingClass* producer,TechnoTypeClass*& candidate);
+    static bool ProposeProduction(BuildingClass* producer, AIProductionOffer& offer);
+    static unsigned long long CommitProduction(const AIProductionOffer& offer);
     static void OnExit(BuildingClass* producer,FootClass* product);
     static bool OnDeployed(UnitClass* unit,BuildingClass* yard);
     static bool PreferredSite(HouseClass* house,BuildingTypeClass* type,CellStruct& origin,CellStruct& at);

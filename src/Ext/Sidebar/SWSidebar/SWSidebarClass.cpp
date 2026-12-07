@@ -128,21 +128,95 @@ void SWSidebarClass::InitIO()
 		SWSidebarClass::Instance.AddButton(superIdx);
 }
 
+SWSidebarSkin SWSidebarSkin::Read()
+{
+	const int home=ScenarioClass::Instance->PlayerSideIndex;
+	const auto* native=SideExt::Fetch(SideClass::Array.GetItem(home));
+	SWSidebarSkin skin {native,native,native,0,nullptr};
+	static const auto module=GetModuleHandleA("Kaleidoscope.dll");
+	using Query=HRESULT(__stdcall*)(int*,int*,int*);
+	static const auto query=module ? reinterpret_cast<Query>(GetProcAddress(module,"_Kaleidoscope_Sidebar_QueryYardSkin@12")) : nullptr;
+	static const auto band=module ? reinterpret_cast<BandFn>(GetProcAddress(module,"_Kaleidoscope_Sidebar_DrawYardBand@8")) : nullptr;
+	int from=home,to=home;
+	if (query && query(&from,&to,&skin.Edge)==S_OK && from>=0 && from<SideClass::Array.Count && to>=0 && to<SideClass::Array.Count) {
+		skin.From=SideExt::Fetch(SideClass::Array.GetItem(from));
+		skin.To=SideExt::Fetch(SideClass::Array.GetItem(to));
+		if (from!=to) skin.DrawBand=band;
+	}
+	return skin;
+}
+
+SWSkinImage SWSidebarSkin::Image(PhobosPCXFile SideExt::* file) const
+{
+	auto* original=(Home->*file).GetSurface();
+	auto resolve=[&](const SideExt* side) {
+		auto* p=side==Home ? original : (side->*file).GetSurface();
+		return p ? p : original;
+	};
+	auto* from=resolve(From);
+	auto* to=To==From ? from : resolve(To);
+	return {original ? original : (from ? from : to),from,to,Edge};
+}
+
+bool SWSkinImage::Draw(RectangleStruct rect) const
+{
+	auto* dest=DSurface::Composite;
+	if (!dest || rect.Width<=0 || rect.Height<=0) return false;
+	const int left=std::max(0,rect.X), top=std::max(0,rect.Y);
+	const int right=std::min(dest->Width,rect.X+rect.Width), bottom=std::min(dest->Height,rect.Y+rect.Height);
+	if (left>=right || top>=bottom) return false;
+	auto draw=[&](BSurface* image,int y0,int y1) {
+		if (!image || y1<=y0) return false;
+		if (left==rect.X && right-left==image->Width && rect.Width==image->Width &&
+			y0==rect.Y && y1-y0==image->Height && rect.Height==image->Height)
+			return PCX::Instance.BlitToSurface(&rect,dest,image);
+		// The native PCX drawer ignores rectangle size and always paints the entire
+		// image. Clip the source rows here, preserving its magenta color key.
+		auto* src=static_cast<const WORD*>(image->Lock(0,0));
+		if (!src) return false;
+		auto* dst=static_cast<WORD*>(dest->Lock(left,y0));
+		if (dst) {
+			const int sp=image->GetPitch()/2, dp=dest->GetPitch()/2;
+			for (int y=y0;y<y1;++y) {
+				const WORD* row=src+((y-rect.Y)*image->Height/rect.Height)*sp;
+				for (int x=left;x<right;++x) {
+					const WORD pixel=row[(x-rect.X)*image->Width/rect.Width];
+					if (pixel!=PCX::DefaultTransparentColor) dst[x-left]=pixel;
+				}
+				dst+=dp;
+			}
+			dest->Unlock();
+		}
+		image->Unlock();
+		return dst!=nullptr;
+	};
+	if (From==To || bottom<=Edge || top>=Edge) return draw(bottom<=Edge ? To : From,top,bottom);
+	const bool upper=draw(To,top,Edge);
+	return draw(From,Edge,bottom) || upper;
+}
+
 void SWSidebarClass::DrawInfo() const
 {
+	if (Columns.empty() || !ScenarioClass::Instance || ScenarioClass::Instance->PlayerSideIndex<0
+		|| ScenarioClass::Instance->PlayerSideIndex>=SideClass::Array.Count) return;
+	const auto skin=SWSidebarSkin::Read();
 	if (SWSidebarClass::IsEnabled())
 	{
 		for (const auto column : this->Columns)
 		{
-			column->DrawInfo();
+			column->DrawInfo(skin);
 
 			for (const auto button : column->Buttons)
 				button->DrawInfo();
+			if (skin.DrawBand) {
+				const RectangleStruct area {column->X,column->Y,column->Width,column->Height};
+				skin.DrawBand(DSurface::Composite,&area);
+			}
 		}
 	}
 
 	if (const auto toggle = this->ToggleButton)
-		toggle->DrawInfo();
+		toggle->DrawInfo(skin);
 }
 
 bool SWSidebarClass::AddButton(int superIdx)

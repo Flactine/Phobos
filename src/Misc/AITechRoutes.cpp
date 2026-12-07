@@ -1,5 +1,8 @@
 #include "AITechRoutes.h"
 #include <BuildingTypeClass.h>
+#include <BuildingClass.h>
+#include <RulesClass.h>
+#include <Misc/PlaceBuildingIdentity.h>
 #include <CCINIClass.h>
 #include <HouseClass.h>
 #include <HouseTypeClass.h>
@@ -86,10 +89,11 @@ namespace
         return result <= TotalChance;
     }
 
-    void Error(const char* country, const char* reason)
+    void Error(const char* country, const char* reason, const char* route = "none")
     {
         if (Reports++ < 64)
-            Debug::Log("[AITechRoutes] revision=1 phase=config state=disabled country=%s reason=%s\n", country, reason);
+            Debug::Log("[AITechRoutes] revision=3 phase=config state=disabled country=%s route=%s reason=%s pid=%lu tick=%lu\n",
+				country, route, reason, GetCurrentProcessId(), GetTickCount());
     }
 
     void Compile()
@@ -115,13 +119,15 @@ namespace
             Route route; route.ID = id; route.Allowed.assign(forms.size(), 0);
             const auto definition = Buildings.find(id);
             route.Valid = definition != Buildings.end();
+			const char* routeReason = route.Valid ? "validated" : "missing-buildings-key";
+			std::string invalidObject = "none";
             if (route.Valid)
             {
                 std::vector<int> pending;
                 for (const auto& name : Split(definition->second))
                 {
                     auto* type = BuildingTypeClass::Find(name.c_str());
-                    if (!type) { route.Valid = false; break; }
+                    if (!type) { route.Valid = false; routeReason = "unknown-building-type"; invalidObject = name; break; }
                     pending.push_back(type->ArrayIndex);
                 }
                 while (!pending.empty())
@@ -132,6 +138,10 @@ namespace
                     pending.insert(pending.end(), forms[index].begin(), forms[index].end());
                 }
             }
+			if (Reports++ < 64)
+				Debug::Log("[AITechRoutes] revision=3 phase=route state=%s route=%s reason=%s object=%s allowed=%u pid=%lu tick=%lu\n",
+					route.Valid ? "ready" : "disabled", id.c_str(), routeReason, invalidObject.c_str(),
+					unsigned(std::count(route.Allowed.begin(), route.Allowed.end(), 1)), GetCurrentProcessId(), GetTickCount());
             Indices.emplace(id, int(Routes.size())); Routes.push_back(std::move(route));
         }
         unsigned active = 0;
@@ -146,22 +156,24 @@ namespace
             if (list.size() != chances.size()) { Error(country->ID, "list-length-mismatch"); continue; }
             auto& choice = Countries[country->ArrayIndex];
             const char* reason = nullptr;
+			const char* invalidRoute = "none";
             int total = 0;
             for (std::size_t i = 0; i < list.size(); ++i)
             {
                 const auto route = Indices.find(list[i]); int weight = 0;
-                if (route == Indices.end() || !Routes[route->second].Valid) { reason = "unregistered-or-invalid-route"; break; }
+				if (route == Indices.end()) { reason = "route-not-registered"; invalidRoute = list[i].c_str(); break; }
+				if (!Routes[route->second].Valid) { reason = "route-definition-invalid"; invalidRoute = list[i].c_str(); break; }
                 if (!Percent(chances[i], weight) || weight > TotalChance - total) { reason = "invalid-chance-or-sum"; break; }
                 total += weight; choice.Routes.push_back(route->second); choice.Ends.push_back(total);
             }
             if (!reason && total != TotalChance) reason = "chance-sum-not-100-percent";
-            if (reason) { choice = {}; Error(country->ID, reason); continue; }
+            if (reason) { choice = {}; Error(country->ID, reason, invalidRoute); continue; }
             choice.Valid = true; ++active;
             if (Reports++ < 64)
-                Debug::Log("[AITechRoutes] revision=1 phase=config state=ready country=%s routes=%s chances=%s\n",
+                Debug::Log("[AITechRoutes] revision=3 phase=config state=ready country=%s routes=%s chances=%s\n",
                     country->ID, names->second.c_str(), weights->second.c_str());
         }
-        Debug::Log("[AITechRoutes] revision=1 state=%s routes=%u countries=%u pid=%lu tick=%lu\n",
+        Debug::Log("[AITechRoutes] revision=3 state=%s routes=%u countries=%u pid=%lu tick=%lu\n",
             active ? "ready" : "disabled", unsigned(Routes.size()), active, GetCurrentProcessId(), GetTickCount());
     }
 
@@ -199,20 +211,32 @@ namespace
 
 void AITechRoutes::LoadRules(CCINIClass* ini)
 {
+	// Native section CRC lookup is case-sensitive. Fold internal identities only;
+	// resolve every query back to the section's actual spelling in this INI layer.
+	std::map<std::string, const char*> sections;
+	for (auto* section = ini->Sections.First(); section && section->IsValid(); section = section->Next())
+		if (section->Name) sections[Key(section->Name)] = section->Name;
+	const auto sectionName = [&](const char* name)
+	{
+		const auto found = sections.find(Key(name));
+		return found == sections.end() ? name : found->second;
+	};
+	const char* registrySection = sectionName("AITechRoutes");
     char buffer[8192] {};
-    for (int i = 0; i < ini->GetKeyCount("AITechRoutes"); ++i)
+    for (int i = 0; i < ini->GetKeyCount(registrySection); ++i)
     {
-        const auto* key = ini->GetKeyName("AITechRoutes", i);
-        const int length = ini->ReadString("AITechRoutes", key, "", buffer, sizeof(buffer));
+        const auto* key = ini->GetKeyName(registrySection, i);
+        const int length = ini->ReadString(registrySection, key, "", buffer, sizeof(buffer));
         Registry[Key(key)] = length >= int(sizeof(buffer) - 1) ? "<INVALID-TOO-LONG>" : Key(buffer);
     }
     for (const auto& [slot, id] : Registry)
-        if (!Empty(id)) Overlay(ini, id.c_str(), "Buildings", Buildings, id);
+        if (!Empty(id)) Overlay(ini, sectionName(id.c_str()), "Buildings", Buildings, id);
     for (auto* country : HouseTypeClass::Array)
     {
         const auto id = Key(country->ID);
-        Overlay(ini, country->ID, "AI.TechRoutes", CountryRoutes, id);
-        Overlay(ini, country->ID, "AI.TechRouteChances", CountryChances, id);
+        const char* section = sectionName(country->ID);
+        Overlay(ini, section, "AI.TechRoutes", CountryRoutes, id);
+        Overlay(ini, section, "AI.TechRouteChances", CountryChances, id);
     }
     Configured = !CountryRoutes.empty() || !CountryChances.empty(); Dirty = true; Reports = 0;
     // Resolve after all type data of this rules/map layer, before house AI runs.
@@ -227,14 +251,25 @@ void AITechRoutes::EnsureSelected(HouseClass* house)
     Compile();
     ext->AITechRouteResolved = true;
     const int country = house->Type->ArrayIndex;
-    if (country < 0 || country >= int(Countries.size()) || !Countries[country].Valid) return;
+    if (country < 0 || country >= int(Countries.size()) || !Countries[country].Valid)
+	{
+		if (Reports++ < 64)
+		{
+			const auto id = Key(house->Type->ID);
+			const bool configured = CountryRoutes.contains(id) || CountryChances.contains(id);
+			Debug::Log("[AITechRoutes] revision=3 phase=selection-skipped house=%d country=%s reason=%s frame=%d pid=%lu tick=%lu\n",
+				house->ArrayIndex, house->Type->ID, configured ? "invalid-country-policy" : "country-not-configured",
+				Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
+		}
+		return;
+	}
     const auto& choice = Countries[country];
     const int roll = ScenarioClass::Instance->Random.RandomRanged(0, TotalChance - 1);
     const auto position = std::upper_bound(choice.Ends.begin(), choice.Ends.end(), roll) - choice.Ends.begin();
     const auto& route = Routes[choice.Routes[position]];
     ext->AITechRoute = route.ID;
     ext->AITechRouteCacheRevision = Revision; ext->AITechRouteCacheIndex = choice.Routes[position];
-    Debug::Log("[AITechRoutes] revision=1 phase=selected house=%d country=%s route=%s roll=%d total=%d frame=%d pid=%lu tick=%lu\n",
+    Debug::Log("[AITechRoutes] revision=3 phase=selected house=%d country=%s route=%s roll=%d total=%d frame=%d pid=%lu tick=%lu\n",
         house->ArrayIndex, house->Type->ID, route.ID.c_str(), roll, TotalChance, Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
 }
 
@@ -242,6 +277,30 @@ bool AITechRoutes::Allows(HouseClass* house, const BuildingTypeClass* type)
 {
     const auto* route = Selected(house);
     return !route || (type && type->ArrayIndex >= 0 && type->ArrayIndex < int(route->Allowed.size()) && route->Allowed[type->ArrayIndex]);
+}
+
+bool AITechRoutes::PreservesOwnedPlanningRoot(HouseClass* house, const BuildingTypeClass* type)
+{
+	if (!house || !type) return false;
+	const auto& roots = RulesClass::Instance->BuildConst;
+	if (std::find(roots.begin(), roots.end(), type) == roots.end()) return false;
+	// Make_Base_Nodes seeds its dependency queue from BuildConst only if that
+	// type survives the candidate pass. An existing yard is a planning fact even
+	// when the production whitelist deliberately excludes rebuilding more yards.
+	// Native construction is allowed here: the original planner also seeds its
+	// yard before checking readiness. Selling, limbo or foreign yards are not facts.
+	for (auto* building : house->Buildings)
+	{
+		if (!building || building->Owner != house || !building->IsAlive || building->Health <= 0
+			|| building->InLimbo || !building->IsOnMap || building->CurrentMission == Mission::Selling
+			|| !PlaceBuildingIdentity::Matches(building->Type, type)) continue;
+		if (Reports++ < 64)
+			Debug::Log("[AITechRoutes] revision=3 phase=planning-root house=%d type=%s owned-type=%s policy=owned-anchor-only frame=%d pid=%lu tick=%lu\n",
+				house->ArrayIndex, type->ID, building->Type->ID, Unsorted::CurrentFrame,
+				GetCurrentProcessId(), GetTickCount());
+		return true;
+	}
+	return false;
 }
 
 bool AITechRoutes::Matches(HouseClass* house, const char* route)

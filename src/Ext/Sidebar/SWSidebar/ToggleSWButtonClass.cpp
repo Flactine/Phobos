@@ -18,7 +18,7 @@ bool ToggleSWButtonClass::Draw(bool forced)
 	return true;
 }
 
-void ToggleSWButtonClass::DrawInfo() const
+void ToggleSWButtonClass::DrawInfo(const SWSidebarSkin& skin) const
 {
 	if (this->IsFake)
 		return;
@@ -28,14 +28,13 @@ void ToggleSWButtonClass::DrawInfo() const
 	if (columns.empty())
 		return;
 
-	const auto pSideExt = SideExt::Fetch(SideClass::Array.Items[ScenarioClass::Instance->PlayerSideIndex]);
-	const auto pTogglePCX = SWSidebarClass::IsEnabled() ? pSideExt->SuperWeaponSidebar_OnPCX.GetSurface() : pSideExt->SuperWeaponSidebar_OffPCX.GetSurface();
-
-	if (!pTogglePCX)
-		return;
-
-	RectangleStruct destRect { this->X, this->Y, this->Width, this->Height };
-	PCX::Instance.BlitToSurface(&destRect, DSurface::Composite, pTogglePCX);
+	const auto member=SWSidebarClass::IsEnabled() ? &SideExt::SuperWeaponSidebar_OnPCX : &SideExt::SuperWeaponSidebar_OffPCX;
+	const auto image=skin.Image(member);
+	const auto* home=image.Layout;
+	RectangleStruct destRect {this->X,this->Y,this->Width,this->Height};
+	const RectangleStruct art {X,Y,home ? home->Width : Width,home ? home->Height : Height};
+	if (!image.Draw(art)) return;
+	if (skin.DrawBand) skin.DrawBand(DSurface::Composite,&art);
 
 	if (this->IsHovering)
 	{

@@ -55,6 +55,7 @@ public:
 	bool RetargetDispatch { false };
 	int RetargetDispatchFrame { -1 };
 	bool RetargetDispatchBlocked { false };
+	bool RetargetSupportDispatch { false };
 	int WaitNoTargetAttempts;
 	double NextSuccessWeightAward;
 	int IdxSelectedObjectFromAIList;

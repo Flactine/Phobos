@@ -3,6 +3,25 @@
 #include "ToggleSWButtonClass.h"
 #include <CommandClass.h>
 
+struct SWSkinImage {
+	BSurface* Layout;
+	BSurface* From;
+	BSurface* To;
+	int Edge;
+	bool Draw(RectangleStruct rect) const;
+};
+
+struct SWSidebarSkin {
+	using BandFn=void(__stdcall*)(Surface*,const RectangleStruct*);
+	const SideExt* Home;
+	const SideExt* From;
+	const SideExt* To;
+	int Edge;
+	BandFn DrawBand;
+	static SWSidebarSkin Read();
+	SWSkinImage Image(PhobosPCXFile SideExt::* file) const;
+};
+
 class SWSidebarClass
 {
 public:

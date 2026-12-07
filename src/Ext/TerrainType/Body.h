@@ -6,6 +6,7 @@
 #include <Utilities/TemplateDef.h>
 
 class ConvertClass;
+class MapClass;
 
 class TerrainTypeExt final : public ObjectTypeExt
 {
@@ -121,5 +122,7 @@ public:
 	static bool SaveGlobals(PhobosStreamWriter& Stm);
 
 	static void Remove(TerrainClass* pTerrain);
+	// Same terrain-aware context as the native AI location evaluator.
+	static bool IsAreaFreeForAI(MapClass* map, RectangleStruct* rect, int house);
 };
 

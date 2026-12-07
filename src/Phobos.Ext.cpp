@@ -1,4 +1,10 @@
+#include <Misc/AICombatDeploy.h>
+#include <Misc/AIConstructionPlanner.h>
+#include <Misc/AICombatSupport.h>
 #include <Misc/AIReactiveDefense.h>
+#include <Misc/AITaskObserver.h>
+#include <Misc/AITaskRegistry.h>
+#include <Misc/AITaskArbiter.h>
 #include <Ext/SWType/AirCluster.h>
 #include <Phobos.h>
 #include <Misc/AITechRoutes.h>
@@ -348,6 +354,10 @@ using PhobosTypeRegistry = TypeRegistry <
 	AttachmentClass,
 	AttachmentTypeClass,
 	InsigniaTypeClass,
+	AITaskRegistry,
+	AITaskArbiter,
+	AICombatSupport,
+	AICombatDeploy,
 	AITriggerConditions,
 	AIRetarget,
 	AITriggerScheduler,
@@ -355,7 +365,8 @@ using PhobosTypeRegistry = TypeRegistry <
 	AIMapAdaptation,
 	AIReactiveDefense,
 	AITechRoutes,
-	AIBaseGrowth
+	AIBaseGrowth,
+	AITaskObserver
 	// other classes
 > ;
 
@@ -436,6 +447,13 @@ DEFINE_HOOK(0x67E685, LoadGame_PostSwizzle_Phobos, 0x5)
 	// with the restored extensions in place, the owners left over are the objects the
 	// game created itself while loading; they get their extensions now
 	PhobosTypeRegistry::AllocatePendingExtensions();
+	AITaskRegistry::AfterLoad();
+	AITaskArbiter::AfterLoad();
+	AICombatSupport::AfterLoad();
+	AICombatDeploy::AfterLoad();
+	AIConstructionPlanner::ResetFootprints();
+	HouseExt::ResetAIDefenseDispatch();
+	AITaskObserver::AfterLoad();
 	return 0;
 }
 
@@ -451,7 +469,7 @@ DEFINE_HOOK(0x67F7C8, LoadGame_Phobos_End, 0x5)
 
 // Private stream-layout revision; it is independent of the public Recloud
 // version. Serialized extension fields require a matching stream layout.
-constexpr int ConstructionSaveLayoutOffset=0x0D000000;
+constexpr int ConstructionSaveLayoutOffset=0x13000000;
 DEFINE_HOOK(0x67D04E, GameSave_SavegameInformation, 0x7)
 {
 	REF_STACK(SavegameInformation, Info, STACK_OFFSET(0x4A4, -0x3F4));

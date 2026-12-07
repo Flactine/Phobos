@@ -1,6 +1,8 @@
 ﻿#include "Body.h"
+#include <Misc/AIPermanentDefense.h>
 
 #include <algorithm>
+#include <array>
 #include <Misc/AIGarrisonDefense.h>
 #include <Misc/AIMapAdaptation.h>
 
@@ -22,6 +24,9 @@ namespace DualBuildingTemp
 	// 放置尝试次数上限：超过即放弃该节点
 	constexpr int MaxPlaceAttempts = 8;
 	constexpr int PlaceRetryInterval = 30;
+	struct PreparedReview {int Cursor=0,LastFrame=-1;};
+	std::array<PreparedReview,64> PreparedReviews{};
+	int PreparedFrame=-1,PreparedNodeBudget=0,PreparedStartBudget=0;
 
 	// UnitFromFactory is also the native Place-event handler. The YRpp declaration
 	// discards its bool return. Verified at 0x4FB512 (AL = success, ret 0x10),
@@ -155,11 +160,65 @@ namespace DualBuildingTemp
 	inline BaseNodeClass* PickAvailableBuildingNode(HouseClass* pHouse)
 	{
 		AITechRoutes::EnsureSelected(pHouse);
-		if(AIConstructionPlanner::Enabled(pHouse))return AIConstructionPlanner::Select(pHouse,AvailableBuildingNode);
+		if(AIConstructionPlanner::Enabled(pHouse)) {
+            auto* selected=AIConstructionPlanner::Select(pHouse,AvailableBuildingNode);
+            AIPermanentDefense::Snapshot(pHouse,selected);return selected;
+        }
 		for(int i=0;i<pHouse->Base.BaseNodes.Count;++i)
 			if(AvailableBuildingNode(pHouse,i))return &pHouse->Base.BaseNodes.Items[i];
 		return nullptr;
 	}
+    // Only concrete work whose site was already published (or a placed node
+    // awaiting rebuild). Never resolve negative markers or invent late-SW work
+    // from CanBuild alone; native selection still owns those decisions.
+    void DispatchPrepared(HouseClass* house) {
+        const int now=Unsorted::CurrentFrame,index=house->ArrayIndex;
+        auto* ext=HouseExt::Fetch(house);
+        if(!AIConstructionPlanner::Enabled(house)
+            || index<0 || index>=int(PreparedReviews.size()) || ext->AIDefenseFactory
+            || ext->ProducingDefenseBuildingTypeIndex!=-1 || house->Primary_ForDefenses
+            || now<ext->AIDefenseNextPlaceFrame || (unsigned(now)+unsigned(index))%8)return;
+        auto& review=PreparedReviews[index];
+        if(review.LastFrame==now)return;
+        if(now<review.LastFrame)review={};
+        review.LastFrame=now;
+        if(PreparedFrame!=now){PreparedFrame=now;PreparedNodeBudget=32;PreparedStartBudget=2;}
+        if(PreparedStartBudget<=0)return;
+        auto& nodes=house->Base.BaseNodes;
+        const int count=nodes.Count;
+        for(int step=0;step<std::min(16,count) && PreparedNodeBudget>0;++step) {
+            --PreparedNodeBudget;
+            if(review.Cursor>=count)review.Cursor=0;
+            const int nodeIndex=review.Cursor++;
+            auto& node=nodes.Items[nodeIndex];
+            if(node.BuildingTypeIndex==-2){review.Cursor=0;return;}
+            if(!IsDefenseLineNode(node))continue;
+            // A nonempty position records an existing planned placement. A
+            // concrete unprepared (0,0) node still goes through native planning.
+            if(!node.Placed && node.MapCoords==CellStruct::Empty)continue;
+            if(ConstructionInterop::NodeReserved(house,node.BuildingTypeIndex,node.MapCoords))continue;
+            if(reinterpret_cast<bool(__thiscall*)(BaseClass*,int)>(0x42E780)(&house->Base,nodeIndex))continue;
+            if(PreparedStartBudget<=0)return;
+            --PreparedStartBudget;
+            auto* type=BuildingTypeClass::Array[node.BuildingTypeIndex];
+            if(!CanPickNode(house,nodeIndex) || !AIGarrisonDefense::CanStartBuilding(house,type)
+                || !AITechRoutes::Allows(house,type) || AIConstructionPlanner::Deferred(house,type->ArrayIndex)
+                || !AIConstructionPlanner::PrerequisitesReady(house,type))return;
+            bool isConst=false;
+            for(auto* constType:RulesClass::Instance->BuildConst)if(constType==type){isConst=true;break;}
+            // Same current-power reserve gate as native AI_Building. Do not
+            // insert another power node or overwrite an active ordinary order.
+            if(type->PowerDrain>0 && !isConst && house->PowerBlackoutTimer.GetTimeLeft()==0 && !house->IsBeingDrained
+                && type->PowerDrain+house->PowerDrain>house->PowerOutput-house->PowerSurplus)return;
+            if(ext->TryStartAIDefenseProduction(node))AIPermanentDefense::Trace(house,type,"prepared-dispatch");
+            return; // At most one expensive attempt per house review.
+        }
+    }
+}
+
+void HouseExt::ResetAIDefenseDispatch() {
+    DualBuildingTemp::PreparedReviews={};DualBuildingTemp::PreparedFrame=-1;
+    DualBuildingTemp::PreparedNodeBudget=DualBuildingTemp::PreparedStartBudget=0;
 }
 
 // AI 双建筑产线（主建筑 + 防御建筑并行）
@@ -169,8 +228,8 @@ namespace DualBuildingTemp
 // 建筑物与防御建筑物。
 //
 // Native AI_Building chooses and prepares the next node first. Only its final
-// dispatch is split into ordinary and Combat production. Never scan the whole
-// plan for future Combat buildings: CanBuild is not the AI's development order,
+// dispatch is split into ordinary and Combat production. The refill worker
+// accepts only prepared/rebuild nodes; CanBuild alone is not development order,
 // and doing so can start a late superweapon before the first defense marker.
 // The ordinary line may pass the exact defense job already in progress, while
 // the next unclaimed defense node waits for the defense slot to become free.
@@ -214,7 +273,7 @@ void HouseExt::UpdateAIDefenseProduction()
 		}
 		// The first successful placement only starts Kaleidoscope construction.
 		// Its completion transaction owns payment and eventual queue teardown.
-		if (ConstructionInterop::FactoryState(pFactory)==2)return;
+		if (ConstructionInterop::FactoryState(pFactory)==2) { AIPermanentDefense::Trace(pThis,pType,"core-delivery-active");return; }
 
 		// Match native factory startup and BuildingExt::UpdateFactoryQueues.
 		// A disabled/unpowered yard suspends progress without losing paid work.
@@ -261,6 +320,7 @@ void HouseExt::UpdateAIDefenseProduction()
 		// OnDetach clears our pointer; do not dereference pFactory after this call.
 		if (DualBuildingTemp::PlaceDefense(pThis, pType, this->AIDefenseNodeCoords))
 		{
+            AIPermanentDefense::Trace(pThis,pType,"placement-accepted");
 			this->MarkAIDefenseNodePlaced();
 			if (this->AIDefenseFactory && ConstructionInterop::FactoryState(this->AIDefenseFactory))return;
 			this->ClearAIDefenseFactory();
@@ -275,6 +335,7 @@ void HouseExt::UpdateAIDefenseProduction()
 		}
 		else if (++this->AIDefensePlaceAttempts >= DualBuildingTemp::MaxPlaceAttempts)
 		{
+            AIPermanentDefense::Trace(pThis,pType,"placement-retries-exhausted");
 			if(AIConstructionPlanner::Manages(pThis,pType))
 				AIConstructionPlanner::Defer(pThis,defIdx,"defense-demand-deferred",this->AIDefenseNodeCoords);
 			else this->AIDefenseAbandonedNodes.push_back(this->AIDefenseNodeCoords);
@@ -284,7 +345,9 @@ void HouseExt::UpdateAIDefenseProduction()
 		return;
 	}
 
-	// Idle: wait for native AI_Building to dispatch a job. No independent scan.
+	// The native planner returns early while the ordinary slot is occupied.
+	// Resume only already prepared/rebuild work through the existing paid slot.
+	DualBuildingTemp::DispatchPrepared(pThis);
 }
 
 bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
@@ -295,7 +358,7 @@ bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
 		|| pThis->Primary_ForDefenses || !DualBuildingTemp::IsDefenseLineNode(node)
 		|| Unsorted::CurrentFrame < this->AIDefenseNextPlaceFrame)
 	{
-		return false;
+		AIPermanentDefense::Trace(pThis,nullptr,"dispatch-slot-unavailable");return false;
 	}
 
 	if (std::find(this->AIDefenseAbandonedNodes.begin(), this->AIDefenseAbandonedNodes.end(),
@@ -315,17 +378,19 @@ bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
 
 	auto const pType = BuildingTypeClass::Array.GetItem(node.BuildingTypeIndex);
  if(DualBuildingTemp::IsHostedUpgradeType(pType) && !DualBuildingTemp::FindUpgradeHost(pThis,pType))return false;
-	if (pThis->CanBuild(pType, false, false) == CanBuildResult::Unbuildable)
-		return false;
+	if (pThis->CanBuild(pType, false, false) == CanBuildResult::Unbuildable) {
+        AIPermanentDefense::Trace(pThis,pType,"can-build-rejected");return false;
+    }
 
 	auto const pBuilder = pType->FindFactory(true, true, true, pThis);
-	if (!pBuilder || pBuilder->Deactivated || !pBuilder->HasPower)
-		return false;
+	if (!pBuilder || pBuilder->Deactivated || !pBuilder->HasPower) {
+        AIPermanentDefense::Trace(pThis,pType,"builder-unavailable");return false;
+    }
 
 	if (pType->GetActualCost(pThis) > pThis->Available_Money())
 	{
 		this->AIDefenseNextPlaceFrame = Unsorted::CurrentFrame + DualBuildingTemp::PlaceRetryInterval;
-		return false;
+        AIPermanentDefense::Trace(pThis,pType,"funds-delayed");return false;
 	}
 
 	// The caller has already run native node selection, defense-marker expansion
@@ -344,6 +409,7 @@ bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
 	this->AIDefenseFactory = pFactory;
 	pThis->SetPrimaryFactory(pFactory, AbstractType::BuildingType, false, BuildCat::Combat);
 	pFactory->Unsuspend(false);
+    AIPermanentDefense::Trace(pThis,pType,"production-accepted");
 	return true;
 }
 

@@ -1,4 +1,8 @@
+#include <Ext/TerrainType/Body.h>
 #include "AIBaseGrowth.h"
+#include "AITaskObserver.h"
+#include "AITaskRegistry.h"
+#include "AITaskArbiter.h"
 #include "AIConstructionPlanner.h"
 #include "AITechRoutes.h"
 #include "PlaceBuildingIdentity.h"
@@ -69,12 +73,13 @@ struct State
     int Phase=0,Next=0,Review=0,GoalReview=0,FactoryProgress=-1,Cursor=0,Radius=0,Ring=0,Pass=0,Stage=0,Offset=0,Started=0,Progress=0,Distance=INT_MAX;
     bool Ore=false,MoveIssued=false,Spare=false;
     int LocalReview=0;
+    AITaskRegistry::ID Task=0;
     template<class S> bool Serialize(S& s,bool pointers) {
         return s.Process(Owner,pointers).Process(Type,pointers).Process(Yard,pointers).Process(Power,pointers)
           .Process(Refinery,pointers).Process(Work,pointers).Process(Unit,pointers).Process(Producer,pointers).Process(Deployed,pointers)
           .Process(Anchors,pointers).Process(NewBases,pointers).Process(LocalPlans,pointers).Process(Blocked).Process(Source).Process(At).Process(Move).Process(PowerAt).Process(RefineryAt).Process(WorkAt)
           .Process(Phase).Process(Next).Process(Review).Process(GoalReview).Process(FactoryProgress).Process(Cursor).Process(Radius).Process(Ring).Process(Pass).Process(Stage).Process(Offset)
-          .Process(Started).Process(Progress).Process(Distance).Process(Ore).Process(MoveIssued).Process(Spare).Process(LocalReview).Success();
+          .Process(Started).Process(Progress).Process(Distance).Process(Ore).Process(MoveIssued).Process(Spare).Process(LocalReview).Process(Task).Success();
     }
     bool Load(PhobosStreamReader& s,bool) {return Serialize(s,true);}
     bool Save(PhobosStreamWriter& s) const {return const_cast<State*>(this)->Serialize(s,false);}
@@ -91,14 +96,16 @@ bool Active(HouseClass* h){return AIConstructionPlanner::Enabled(h) && !h->Defea
 bool Usable(BuildingClass* b){return Alive(b) && b->IsOnMap && !b->InLimbo && b->CurrentMission!=Mission::Construction
     && b->CurrentMission!=Mission::Selling && !ConstructionInterop::BuildingPending(b);}
 void Trace(const char* phase,const State& s,const char* reason="none") {
+    AITaskRegistry::SetPhase(s.Task,s.Phase>=4?AITaskRegistry::Phase::Executing:s.Phase==3?AITaskRegistry::Phase::Assigned:s.Phase==2?AITaskRegistry::Phase::Producing:AITaskRegistry::Phase::Requested);
+    AITaskObserver::ExpansionEvent(s.Owner,phase,s.Work?s.Work->ID:"none",s.At,reason);
     if(!Diagnostics && Reports>=128)return;if(Reports++>=512)return;
-    Debug::Log("[AIBaseGrowth] revision=2 phase=%s house=%d type=%s unit=%u cell=%d,%d reason=%s frame=%d pid=%lu tick=%lu\n",
-       phase,s.Owner?s.Owner->ArrayIndex:-1,s.Work?s.Work->ID:"none",s.Unit?s.Unit->UniqueID:0,s.At.X,s.At.Y,reason,Now(),GetCurrentProcessId(),GetTickCount());
+    Debug::Log("[AIBaseGrowth] revision=3 phase=%s task=%llu house=%d type=%s unit=%u cell=%d,%d reason=%s frame=%d pid=%lu tick=%lu\n",
+       phase,s.Task,s.Owner?s.Owner->ArrayIndex:-1,s.Work?s.Work->ID:"none",s.Unit?s.Unit->UniqueID:0,s.At.X,s.At.Y,reason,Now(),GetCurrentProcessId(),GetTickCount());
 }
 void TraceLocal(const char* phase,const State& s,const LocalPlan& p) {
     if(Reports++>=512)return;
     const auto cell=p.At==CellStruct::Empty && p.Yard?p.Yard->GetMapCoords():p.At;
-    Debug::Log("[AIBaseGrowth] revision=2 phase=%s house=%d type=%s yard=%u cell=%d,%d frame=%d pid=%lu tick=%lu\n",
+    Debug::Log("[AIBaseGrowth] revision=3 phase=%s house=%d type=%s yard=%u cell=%d,%d frame=%d pid=%lu tick=%lu\n",
       phase,s.Owner?s.Owner->ArrayIndex:-1,p.Type?p.Type->ID:"none",p.Yard?p.Yard->UniqueID:0,cell.X,cell.Y,Now(),GetCurrentProcessId(),GetTickCount());
 }
 int Distance(CellStruct a,CellStruct b){const int x=a.X-b.X,y=a.Y-b.Y;return x*x+y*y;}
@@ -195,8 +202,8 @@ bool DeployTeam(UnitClass* u) {
     ScriptActionNode action{};team->CurrentScript->GetCurrentAction(&action);
     return action.Action==9; // Native TMission_DEPLOY, not an attack/move script.
 }
-bool Idle(UnitClass* u,HouseClass* h) {
-    if(!Alive(u) || u->Owner!=h)return false;
+bool Idle(UnitClass* u,HouseClass* h,AITaskRegistry::ID task=0) {
+    if(!Alive(u) || u->Owner!=h || AITaskRegistry::UnitHeld(u,task))return false;
     const bool deploy=DeployTeam(u);
     return Alive(u) && u->Owner==h && !u->InLimbo && u->IsOnMap && (!u->Team || deploy) && !u->Transporter
       && !u->Target && !u->Destination && !u->HasAnyLink() && !u->Deactivated
@@ -222,15 +229,12 @@ bool Reachable(CellStruct from,CellStruct to,UnitTypeClass* type) {
     const int a=Zone(from,type),b=Zone(to,type);return a>0 && a==b;
 }
 bool Overlap(CellStruct a,BuildingTypeClass* ta,CellStruct b,BuildingTypeClass* tb) {
-    return a.X<b.X+tb->GetFoundationWidth() && a.Y<b.Y+tb->GetFoundationHeight(true)
-      && b.X<a.X+ta->GetFoundationWidth() && b.Y<a.Y+ta->GetFoundationHeight(true);
+    return AIConstructionPlanner::Overlaps(ta,a,tb,b,true);
 }
 bool Legal(HouseClass* h,BuildingTypeClass* type,CellStruct p,bool yard=false) {
     ++Probes;
     if(!type || p==CellStruct::Empty || !MapClass::Instance.IsWithinUsableArea(p,false))return false;
-    RectangleStruct box{p.X,p.Y,type->GetFoundationWidth(),type->GetFoundationHeight(true)};
-    using Area=bool(__thiscall*)(MapClass*,RectangleStruct*,int);
-    return reinterpret_cast<Area>(0x586780)(&MapClass::Instance,&box,h->ArrayIndex) && type->CanCreateHere(p,yard?nullptr:h);
+    return AIConstructionPlanner::IsAreaFree(h,type,p,0,true) && type->CanCreateHere(p,yard?nullptr:h);
 }
 bool NearbyOre(CellStruct p) {
     for(int r=2;r<=12;r+=2)for(int d=0;d<8;++d) {
@@ -270,6 +274,7 @@ void ResetJob(State& s,const char* reason) {
     Reservations.erase(unit);
     s.Unit=nullptr;s.Producer=nullptr;s.Phase=0;s.Next=Now()+RetryDelay;s.MoveIssued=false;
     Trace("expansion-deferred",s,reason);
+    AITaskRegistry::Finish(s.Task,AITaskRegistry::End::Cancelled);s.Task=0;
     if(unit && unit->Owner==s.Owner && Alive(unit) && !unit->Team) {
         Command=unit;unit->SetDestination(nullptr,false);if(Command)Command->QueueMission(Mission::Guard,true);Command=nullptr;
     }
@@ -299,6 +304,8 @@ bool Prepare(State& s,UnitClass* spare=nullptr) {
         if(s.Source==CellStruct::Empty)continue;
         // Keep a spare MCV out of ambient auto-deployment/recruitment while
         // the bounded search verifies its destination, including after load.
+        s.Task=AITaskRegistry::Begin(AITaskRegistry::Kind::Expansion,s.Owner,s.Owner,nullptr,s.Work?s.Work->ID:"expansion");
+        if(!AITaskRegistry::Reserve(s.Task,idle)) {AITaskRegistry::Finish(s.Task,AITaskRegistry::End::Cancelled);s.Task=0;continue;}
         s.Unit=idle;if(idle)Reservations.insert(idle);
         s.Spare=spare!=nullptr;
         s.Phase=1;s.Stage=s.Offset=s.Cursor=s.Ring=s.Pass=0;s.Radius=0;s.Started=s.Progress=Now();s.Distance=INT_MAX;
@@ -358,25 +365,25 @@ void Progress(State& s) {
     if(s.Phase==5) {
         if(!Alive(s.Deployed) || s.Deployed->Owner!=s.Owner){ResetJob(s,"yard-lost");return;}
         if(!Usable(s.Deployed))return;
-        Trace("expansion-established",s);s.Phase=0;s.Next=Now()+RetryDelay;s.Deployed=nullptr;s.Blocked.clear();return;
+        Trace("expansion-established",s);AITaskRegistry::Finish(s.Task,AITaskRegistry::End::Completed);s.Task=0;s.Phase=0;s.Next=Now()+RetryDelay;s.Deployed=nullptr;s.Blocked.clear();return;
     }
     if(s.Phase==2) {
         if(Now()-s.Progress>StallDelay){ResetJob(s,"production-timeout");return;}
         if(s.Producer) {
             auto* f=s.Producer->Factory;
             if(f && f->Object && f->Object->GetType()==s.Type){
-                if(!s.Unit){s.Unit=static_cast<UnitClass*>(f->Object);Reservations.insert(s.Unit);}
+                if(!s.Unit){if(!AITaskRegistry::Reserve(s.Task,static_cast<UnitClass*>(f->Object),s.Producer)){ResetJob(s,"unit-reservation-conflict");return;}s.Unit=static_cast<UnitClass*>(f->Object);Reservations.insert(s.Unit);}
                 const int progress=f->GetProgress();
                 if(progress>s.FactoryProgress){s.FactoryProgress=progress;s.Progress=Now();}
                 return;
             }
-            if(Now()-s.Started>120)s.Producer=nullptr;
+            if(Now()-s.Started>120){AITaskRegistry::Reserve(s.Task,s.Unit);s.Producer=nullptr;}
             return;
         }
         if(Now()%30!=s.Owner->ArrayIndex%30)return;
         for(auto* t:TechnoTypeExt::Fetch(s.Type)->Array)if(t->WhatAmI()==AbstractType::Unit) {
             auto* u=static_cast<UnitClass*>(t);
-            if((!s.Unit || s.Unit==u) && Idle(u,s.Owner) && Reachable(u->GetMapCoords(),s.Move,s.Type) && VerifiedSite(s))
+            if((!s.Unit || s.Unit==u) && Idle(u,s.Owner,s.Task) && Reachable(u->GetMapCoords(),s.Move,s.Type) && VerifiedSite(s) && AITaskRegistry::Reserve(s.Task,u))
                 {s.Unit=u;Reservations.insert(u);s.Phase=3;s.Progress=Now();s.MoveIssued=false;break;}
         }
     }
@@ -384,7 +391,7 @@ void Progress(State& s) {
     auto* u=s.Unit;
     if(!Alive(u) || u->Owner!=s.Owner || u->Type!=s.Type || (u->Team && !DeployTeam(u))){ResetJob(s,"vehicle-lost-or-reassigned");return;}
     if(u->InLimbo || !u->IsOnMap)return;
-    s.Producer=nullptr;
+    AITaskRegistry::Reserve(s.Task,s.Unit);s.Producer=nullptr;
     const int distance=Distance(u->GetMapCoords(),s.Move);
     if(distance<s.Distance){s.Distance=distance;s.Progress=Now();}
     if(Now()-s.Progress>StallDelay){ResetJob(s,"travel-or-deploy-stalled");return;}
@@ -470,7 +477,7 @@ UnitClass* IdleSpare(HouseClass* h) {
                 const auto seen=SpareObservations.find(u);
                 if((seen!=SpareObservations.end() || SpareObservations.size()<128) && (seen==SpareObservations.end() || seen->second!=view)) {
                     SpareObservations[u]=view;
-                    if(Reports++<512)Debug::Log("[AIBaseGrowth] revision=2 phase=spare-review house=%d type=%s unit=%u mission=%d destination=%d target=%d script-action=%d team-members=%d idle=%d frame=%d pid=%lu tick=%lu\n",
+                    if(Reports++<512)Debug::Log("[AIBaseGrowth] revision=3 phase=spare-review house=%d type=%s unit=%u mission=%d destination=%d target=%d script-action=%d team-members=%d idle=%d frame=%d pid=%lu tick=%lu\n",
                       h->ArrayIndex,type->ID,u->UniqueID,view[0],view[1],view[2],view[3],view[4],int(Idle(u,h)),Now(),GetCurrentProcessId(),GetTickCount());
                 }
             }
@@ -493,7 +500,7 @@ void AIBaseGrowth::LoadRules(CCINIClass* ini) {
         (which?Extras:Counts)[type->ID]=std::vector<int>(values.begin(),values.end());
     }
     Reports=0;
-    Debug::Log("[AIBaseGrowth] revision=2 state=%s expand=%d quota=base-plus-max-extra budget=%d retry=%d stall=%d adopt-extra-yards=1 spare-deploy-teams=1 pid=%lu tick=%lu\n",
+    Debug::Log("[AIBaseGrowth] revision=3 state=%s expand=%d quota=base-plus-max-extra budget=%d retry=%d stall=%d adopt-extra-yards=1 spare-deploy-teams=1 pid=%lu tick=%lu\n",
       RulesExt::Global()->AIBuildingPlanner?"ready":"disabled",int(Expand),ProbeBudget,RetryDelay,StallDelay,GetCurrentProcessId(),GetTickCount());
 }
 bool AIBaseGrowth::Refill(HouseClass* h) {
@@ -530,7 +537,7 @@ void AIBaseGrowth::Tick() {
     Timer timer;
     if(Diagnostics && Now()>=SummaryFrame) {
         SummaryFrame=Now()+600;LARGE_INTEGER frequency;QueryPerformanceFrequency(&frequency);
-        Debug::Log("[AIBaseGrowth] revision=2 phase=summary reviews=%llu slots=%llu legal-probes=%llu added=%llu vehicle-requests=%llu deployments=%llu deferred=%llu ticks=%llu peak=%llu frequency=%lld frame=%d\n",
+        Debug::Log("[AIBaseGrowth] revision=3 phase=summary reviews=%llu slots=%llu legal-probes=%llu added=%llu vehicle-requests=%llu deployments=%llu deferred=%llu ticks=%llu peak=%llu frequency=%lld frame=%d\n",
           Reviews,Slots,Probes,Added,Requests,Deployments,DeferredJobs,WorkTicks,PeakTicks,frequency.QuadPart,Now());
     }
     if(HouseClass::Array.Count==0)return;
@@ -540,6 +547,12 @@ void AIBaseGrowth::Tick() {
         if(!Active(h))continue;
         auto& s=States[h->ArrayIndex];
         if(s.Owner!=h){s=State{};s.Owner=h;}
+        if(AITaskRegistry::Assisted() && s.Phase>0 && !AITaskRegistry::Valid(s.Task)) {
+            // Lost identity never authorizes cancelling/reissuing somebody
+            // else's native factory or movement order.
+            Reservations.erase(s.Unit);s.Unit=nullptr;s.Producer=nullptr;s.Task=0;
+            s.Phase=0;s.Next=Now()+RetryDelay;s.MoveIssued=false;
+        }
         ReviewLocal(s);
         std::erase_if(s.Anchors,[&](auto* b){return !Alive(b) || b->Owner!=h;});
         if(s.Phase>0 && s.Phase<=2 && s.Work && s.GoalReview<=Now()) {
@@ -576,17 +589,43 @@ bool AIBaseGrowth::ChooseProduction(BuildingClass* producer,TechnoTypeClass*& ca
     if(Phobos::IsLoadingSaveGame || !Active(producer->Owner) || !Usable(producer) || !producer->HasPower || producer->Type->Factory!=AbstractType::UnitType
       || (producer->Factory && producer->Factory->Object))return false;
     Restore();const auto it=States.find(producer->Owner->ArrayIndex);if(it==States.end())return false;auto& s=it->second;
-    if(s.Phase!=2 || s.Unit || s.Producer || !s.Type || producer->Type->Naval!=s.Type->Naval)return false;
+    if(AITaskRegistry::ProducerHeld(producer) || s.Phase!=2 || s.Unit || s.Producer || !s.Type || producer->Type->Naval!=s.Type->Naval)return false;
     const auto startup=static_cast<long long>(std::max(0,s.Power->GetActualCost(s.Owner)))+std::max(0,s.Refinery->GetActualCost(s.Owner));
     if(s.Owner->CanBuild(s.Type,false,true)!=CanBuildResult::Buildable
       || static_cast<long long>(s.Owner->Available_Money())<static_cast<long long>(std::max(0,s.Type->GetActualCost(s.Owner)))+startup
       || !Reachable(NearSource(producer,s.Type),s.Move,s.Type) || !VerifiedSite(s))return false;
+    if(!AITaskRegistry::Reserve(s.Task,nullptr,producer))return false;
     s.Producer=producer;s.Started=s.Progress=Now();s.FactoryProgress=-1;candidate=s.Type;++Requests;Trace("vehicle-production-request",s);return true;
+}
+bool AIBaseGrowth::ProposeProduction(BuildingClass* producer,AIProductionOffer& offer) {
+    if(Phobos::IsLoadingSaveGame || !Active(producer->Owner) || !Usable(producer) || !producer->HasPower || producer->Type->Factory!=AbstractType::UnitType
+      || (producer->Factory && producer->Factory->Object))return false;
+    Restore();const auto it=States.find(producer->Owner->ArrayIndex);if(it==States.end())return false;auto& s=it->second;
+    if(AITaskRegistry::ProducerHeld(producer) || s.Phase!=2 || s.Unit || s.Producer || !s.Type || producer->Type->Naval!=s.Type->Naval)return false;
+    const auto startup=static_cast<long long>(std::max(0,s.Power->GetActualCost(s.Owner)))+std::max(0,s.Refinery->GetActualCost(s.Owner));
+    if(s.Owner->CanBuild(s.Type,false,true)!=CanBuildResult::Buildable
+      || static_cast<long long>(s.Owner->Available_Money())<static_cast<long long>(std::max(0,s.Type->GetActualCost(s.Owner)))+startup
+      || !Reachable(NearSource(producer,s.Type),s.Move,s.Type) || !VerifiedSite(s))return false;
+    offer.Source=AITaskRegistry::Kind::Expansion;offer.Owner=s.Owner;offer.Producer=producer;offer.Type=s.Type;offer.Task=s.Task;offer.Startup=startup;offer.Priority=200;
+    const bool needsEconomy=!s.Owner->HasFullPower() || s.Owner->CountResourceDestinations<=0 || s.Owner->CountResourceGatherers<=0;
+    bool essential=s.Work && s.Work->PowerBonus>0;
+    for(auto* type:RulesClass::Instance->BuildRefinery)if(s.Work && Matches(s.Work,type))essential=true;
+    offer.EconomicRecovery=needsEconomy && essential;
+    if(offer.EconomicRecovery)offer.Priority=750;
+    return true;
+}
+unsigned long long AIBaseGrowth::CommitProduction(const AIProductionOffer& offer) {
+    const auto it=States.find(offer.Owner->ArrayIndex);if(it==States.end())return 0;auto& s=it->second;
+    if(s.Owner!=offer.Owner || s.Task!=offer.Task || s.Phase!=2 || s.Unit || s.Producer || s.Type!=offer.Type || !AITaskRegistry::Valid(s.Task)
+        || offer.Producer->Owner!=s.Owner || (offer.Producer->Factory && offer.Producer->Factory->Object))return 0;
+    if(!AITaskRegistry::Reserve(s.Task,nullptr,offer.Producer))return 0;
+    s.Producer=offer.Producer;s.Started=s.Progress=Now();s.FactoryProgress=-1;++Requests;Trace("vehicle-production-request",s);return s.Task;
 }
 void AIBaseGrowth::OnExit(BuildingClass* producer,FootClass* product) {
     if(Phobos::IsLoadingSaveGame || !product || product->WhatAmI()!=AbstractType::Unit)return;
     const auto it=States.find(producer->Owner->ArrayIndex);if(it==States.end())return;auto& s=it->second;
     if(s.Phase==2 && s.Producer==producer && product->Owner==s.Owner && product->GetType()==s.Type) {
+        if(!AITaskRegistry::Reserve(s.Task,product)){ResetJob(s,"unit-reservation-conflict");return;}
         s.Unit=static_cast<UnitClass*>(product);Reservations.insert(product);s.Phase=3;s.Progress=Now();s.MoveIssued=false;s.Distance=INT_MAX;Trace("vehicle-produced",s);
     }
 }
@@ -600,7 +639,7 @@ bool AIBaseGrowth::OnDeployed(UnitClass* unit,BuildingClass* yard) {
     if(std::find(s.Anchors.begin(),s.Anchors.end(),yard)==s.Anchors.end()) {
         s.Anchors.push_back(yard);s.NewBases.push_back({yard,managed?s.Work:nullptr});s.LocalReview=0;
     }
-    if(managed){s.Deployed=yard;Reservations.erase(unit);s.Unit=nullptr;s.Phase=5;}
+    if(managed){AITaskRegistry::Reserve(s.Task,nullptr);s.Deployed=yard;Reservations.erase(unit);s.Unit=nullptr;s.Phase=5;}
     const auto* rules=RulesExt::Global();
     // Let the existing spawn-bias selector retain its preferred yard. Invalid
     // spawn waypoints retain AISetBaseCenter's native newly-deployed fallback.

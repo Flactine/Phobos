@@ -5,6 +5,19 @@
 #include <Ext/House/Body.h>
 #include <Ext/Techno/Body.h>
 #include <Utilities/AresHelper.h>
+#include <Interop/ProductionExit.h>
+#include <Misc/AIProduction.h>
+
+DEFINE_EXPORT(unsigned, Phobos_AirportJumpjetVersion) { return 1; }
+DEFINE_EXPORT(unsigned, Phobos_AirportAircraftAllowed, HouseClass* house, AircraftTypeClass* product, FactoryClass* current)
+{
+    return AIProduction::CanStartAircraft(house,product,current)?1u:0u;
+}
+DEFINE_EXPORT(unsigned, Phobos_IsAirportJumpjetProxy, const TechnoTypeClass* product)
+{
+    const auto* aircraft=abstract_cast<const AircraftTypeClass*>(product);
+    return aircraft && TechnoTypeExt::Fetch(aircraft)->ThisIsAJumpjet.Get()?1u:0u;
+}
 
 // Ares hooked all of the function away, so we can only hook the ending of the function.
 DEFINE_HOOK(0x5F7A89, ObjectTypeClass_FindFactory_End, 0x5)
@@ -19,6 +32,11 @@ DEFINE_HOOK(0x5F7A89, ObjectTypeClass_FindFactory_End, 0x5)
 	GET_STACK(bool, requireCanBuild, STACK_OFFSET(0, 0xC));
 	GET_STACK(HouseClass* const, pHouse, STACK_OFFSET(0, 0x10));
 
+	if ((ProductionExitInterop::AirportJumpjetRoute(R->EAX<BuildingClass*>(), static_cast<TechnoTypeClass*>(pObjectType)) & 3u)==1u)
+	{
+		R->EAX<BuildingClass*>(nullptr);
+		return 0;
+	}
 	if (const auto pAircraftType = abstract_cast<AircraftTypeClass*, true>(pObjectType))
 	{
 		if (TechnoTypeExt::Fetch(pAircraftType)->ThisIsAJumpjet)
@@ -79,11 +97,13 @@ DEFINE_HOOK(0x443C71, BuildingClass_KickOutUnit_ThisIsAJumpjet, 0x6)
 DEFINE_HOOK(0x44409C, BuildingClass_KickOutUnit_ImAJumpjetFromAirport1, 0x6)
 {
 	GET(TechnoClass* const, pProduct, EDI);
-	return TechnoExt::Fetch(pProduct)->JumpjetFromAirport ? 0x4445FB : 0;
+	return (TechnoExt::Fetch(pProduct)->JumpjetFromAirport
+		|| ProductionExitInterop::UsesAirportJumpjetExit(R->ESI<BuildingClass*>(),pProduct)) ? 0x4445FB : 0;
 }
 
 DEFINE_HOOK(0x44498E, BuildingClass_KickOutUnit_ImAJumpjetFromAirport2, 0x6)
 {
 	GET(TechnoClass* const, pProduct, EDI);
-	return TechnoExt::Fetch(pProduct)->JumpjetFromAirport ? 0x444638 : 0;
+	return (TechnoExt::Fetch(pProduct)->JumpjetFromAirport
+		|| ProductionExitInterop::UsesAirportJumpjetExit(R->ESI<BuildingClass*>(),pProduct)) ? 0x444638 : 0;
 }

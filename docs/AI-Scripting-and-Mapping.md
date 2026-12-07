@@ -1,5 +1,66 @@
 # AI Scripting and Mapping
 
+## Experimental task observation (Mix-ECpack)
+
+The optional observer is read-only and defaults to Legacy. It samples production
+products and teams, and records existing managed-expansion events, with persistent
+task IDs. It does not enable other AI features, issue orders, reserve resources,
+modify trigger feedback, bill money or consume RNG.
+
+```ini
+[AI]
+AI.System.Mode=Legacy          ; Legacy or Observe, case-insensitive
+AI.System.Diagnostics=no       ; Bounded events, sparse summaries and slice timing
+AI.System.ScanBudget=12        ; Global work items per sampling slice, clamped 3..256
+AI.System.Interval=8           ; Logical frames between slices, clamped 1..300
+```
+
+Rules/map overlays replace only present keys; unknown modes fall back to Legacy.
+The observer uses reverse invalidation indices and cached per-house totals. It
+does not scan map cells or unit/member lists. Default slices run at most 12 items
+every 8 frames across all houses. Detail logs are capped at two per frame, with
+overall quotas; summaries rotate one house every approximately 300 frames.
+Sampling can miss short-lived objects and stages. Removal is recorded with an
+unknown outcome, and detached limbo products are not assumed to have failed.
+Slice timings exclude invalidation/expansion callbacks and the full native AI.
+The private save layout is 0x0E000000 for both modes; use matching builds.
+See the [fork manual](../整合包说明/额外功能说明.md#现代-ai-任务观察实验性)
+and [implementation notes](../integration/ai-task-observer/README.md).
+
+## Owned route planning roots (Mix-ECpack revision 3)
+
+A route may forbid producing additional construction yards while the house still
+owns its initial yard. The native base-plan generator now retains that existing
+BuildConst root for prerequisite ordering. Otherwise filtering NACNST out of the
+candidate set can prevent even allowed NAREFN nodes from being generated.
+Only a live owned on-map, non-limbo, non-selling matching root qualifies; native
+construction is retained as a future-plan anchor. All real production/placement
+checks continue using the original whitelist, including forbidden yard orders.
+No new steady-state scan, hook, random draw or saved field is introduced. New
+plans log revision=3 phase=planning-root. Start a new game to regenerate BaseNodes.
+
+## Technology route lookup (Mix-ECpack revision 2)
+
+Route IDs remain case-insensitive internally; the loader resolves actual native
+INI section spelling for registry, route definitions and countries. This fixes
+mixed-case sections such as [Electric] missing their Buildings key. Validation
+logs now distinguish missing definitions, unknown buildings, unregistered routes
+and unconfigured countries. Policies remain explicitly country-bound, with the
+same percentage, whitelist, overlay and one-time synchronized-selection rules.
+No new saved fields, native hooks or random draws are introduced.
+
+## Garrison reservation diagnostics (Mix-ECpack revision 3)
+
+Existing `[AI] AI.GarrisonDefense.Diagnostics=yes` also enables bounded
+`[AIGarrisonTrace] revision=1` rows. Reservation serials, native object IDs and
+snapshot/event/flush frames connect admission waits, original command calls and
+release or invalidation reasons. Radio results come from the existing call;
+QueueMission is judged by resulting task fields. Invalidation only queues cached
+POD. A fixed 192-event ring flushes at most two rows/frame, with separate stage
+and ending quotas; cumulative ending counts continue after detail limits.
+No gameplay predicates, call order, refunds or RNG are changed. See the
+[fork manual](../整合包说明/额外功能说明.md#驻军预约链路诊断修订-3).
+
 ## Idle construction and expansion
 
 With `AI.BuildingPlanner=yes`, an idle automatic base plan can supplement

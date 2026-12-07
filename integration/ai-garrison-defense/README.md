@@ -66,3 +66,50 @@ Plan IDs are normalized only for internal maps. LoadRules resolves each ID back
 to the actual INI section spelling before Exists/ReadString: native section CRC
 lookup is case-sensitive. This preserves mixed-case plan names and map overlays
 without requiring INI changes or per-frame section scans.
+
+## Revision 3: reservation outcome trace
+
+The existing Diagnostics switch now arms `[AIGarrisonTrace] revision=2` at rules
+loading, with a fresh segment at load-game. No new hook, static patch or gameplay
+rule is introduced. Original gate order, call count and command order are kept.
+Native references are Foot::EnterTankBunker (4DFF40) for destination/radio/Enter,
+70FB50 for tank admission, and Mission::QueueMission (5B35E0) for task queuing.
+The local header declares a bool QueueMission result, but the native reference
+has void semantics: the trace deliberately records task fields instead of EAX.
+Radio responses are recorded from the original call, without a second query.
+
+A shared task ID (or the legacy diagnostic serial with the registry disabled)
+plus native unit/building IDs ties
+reserve/wait, command before/after and ending records together. Snapshot reads
+occur only on normal update/reserve paths. Waiting rows are emitted on reason
+changes or a 300-frame heartbeat. No extra Ready, CanEnter, HasAnyLink, path,
+weapon or RNG queries run for diagnostics. Commands remain the original three
+calls, regardless of diagnostic settings.
+
+Normal releases retain the existing short-circuit predicate order and report
+arrived, nonliving unit/target, inactive owner, ownership change, Team/transport
+assignment, changed destination/mission or no-progress timeout. Invalidation
+records use only the last cached POD and report which tracked pointer was
+removed. No host dereference, allocation or ordinary logging is added to that
+callback. Existing Released excludes invalidation, so separate invalid-* counts
+must be consulted when reconciling reservations.
+
+A fixed 192-event ring reserves its last 64 slots for terminal events. Lifetime
+caps are 256 stage and 128 terminal records; reason totals continue after the
+caps. Tick flushes at most two rows per logical frame. Snapshot-frame, event-frame
+and flush frame distinguish cached invalidation state from current state.
+Remaining rows can be lost at scene clear. A missing post-call record never
+proves a native crash; use the identity, invalidation and quota evidence.
+
+Order diagnostic caches are not serialized. The shared task stage additionally
+saves pending/order IDs and transfers their producer/unit/target-slot claims;
+Assisted admission can reject conflicting managed requests. Native qualification,
+production, missions and original timeout rules remain in this module. See
+`../ai-task-reservations/README.md` for mode boundaries and release behavior.
+The complete current build uses layout 0x10000000,
+so deployment over an older game DLL requires a new game. Build Release,
+retain privacy checks and compare declared hook/patch spans with the installed
+baseline; verify actual installed hash. Developer game validation covers idle
+stock, paid limbo products, tank bunker/infantry entry, command override, Team or
+transport reassignment, target loss, unit loss and same-build load-game. No
+independent regression suite is added.

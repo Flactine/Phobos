@@ -431,6 +431,7 @@ void WarheadTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->JumpjetDeviation.Read(exINI, pSection, "JumpjetDeviation");
 
 	this->Nonprovocative.Read(exINI, pSection, "Nonprovocative");
+	this->SuppressRetaliation_AI.Read(exINI, pSection, "SuppressRetaliation.AI");
 
 	this->CombatLightDetailLevel.Read(exINI, pSection, "CombatLightDetailLevel");
 	this->CombatLightDetailLevel_CheckColored.Read(exINI, pSection, "CombatLightDetailLevel.CheckColored");
@@ -917,6 +918,7 @@ void WarheadTypeExt::Serialize(T& Stm)
 		.Process(this->JumpjetDeviation)
 
 		.Process(this->Nonprovocative)
+		.Process(this->SuppressRetaliation_AI)
 
 		.Process(this->MergeBuildingDamage)
 

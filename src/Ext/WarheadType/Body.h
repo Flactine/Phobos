@@ -204,6 +204,7 @@ public:
 	Nullable<int> JumpjetDeviation;
 
 	Valueable<bool> Nonprovocative;
+	Valueable<bool> SuppressRetaliation_AI;
 
 	Nullable<int> CombatLightDetailLevel;
 	Nullable<bool> CombatLightDetailLevel_CheckColored;
@@ -528,6 +529,7 @@ public:
 		, JumpjetDeviation {}
 
 		, Nonprovocative { false }
+		, SuppressRetaliation_AI { false }
 
 		, CombatLightDetailLevel {}
 		, CombatLightDetailLevel_CheckColored {}
