@@ -5,6 +5,7 @@
 #include <Ext/Scenario/Body.h>
 #include <Ext/TerrainType/Body.h>
 #include <SessionClass.h>
+#include <ParticleSystemClass.h>
 #include <Utilities/Macro.h>
 #include <Interop/FogOwner.h>
 #include <Misc/FoggedVoxel.h>
@@ -1382,6 +1383,27 @@ namespace FoggedEffectHelper
 		return ScenarioClass::Instance->SpecialFlags.FogOfWar
 			&& IsCoordFogged(source) && IsCoordFogged(target);
 	}
+}
+
+// Native DrawIt only tests the particle's projected location. Rising/drifting
+// smoke can project onto visible cells after its source building has frozen.
+// Natural systems have no Owner: the native constructor targets the building's
+// cell instead. Verify the system identity so weapon/other cell-targeted effects
+// retain their native visibility, including partially visible buildings.
+DEFINE_HOOK(0x62CF65, ParticleClass_DrawIt_NaturalParticleSystem_SkipInFog, 0x6)
+{
+	if (ScenarioClass::Instance->SpecialFlags.FogOfWar)
+	{
+		GET(ParticleClass*, pThis, EDI);
+		const auto pSystem = pThis->ParticleSystem;
+		const auto pCell = pSystem ? abstract_cast<CellClass*>(pSystem->Target) : nullptr;
+		const auto pBuilding = pCell ? pCell->GetBuilding() : nullptr;
+
+		if (pBuilding && pBuilding->NaturalParticleSystem == pSystem && pBuilding->IsAllFogged())
+			return 0x62D28B;
+	}
+
+	return 0;
 }
 
 // 激光（含飞碟激光分段、激光型尾迹）两端都在迷雾中时跳过绘制

@@ -3,6 +3,7 @@
 #include <DriveLocomotionClass.h>
 #include <ShipLocomotionClass.h>
 #include <Interop/Underwater.h>
+#include <Interop/Experience.h>
 #include <JumpjetLocomotionClass.h>
 
 #include <Ext/Anim/Body.h>
@@ -967,6 +968,8 @@ void TechnoExt::GetValuesForDisplay(TechnoClass* pThis, TechnoTypeClass* pType, 
 	}
 	case DisplayInfoType::Experience:
 	{
+		if (ExperienceBridge::TryDisplay(pThis, &value, &maxValue))
+			break;
 		value = static_cast<int>(pThis->Veterancy.Veterancy * RulesClass::Instance->VeteranRatio * pType->GetCost());
 		maxValue = static_cast<int>(2.0 * RulesClass::Instance->VeteranRatio * pType->GetCost());
 		break;

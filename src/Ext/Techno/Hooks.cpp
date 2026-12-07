@@ -17,6 +17,7 @@
 #include <Utilities/AresFunctions.h>
 #include <Utilities/Patch.h>
 #include <Misc/FlyingStrings.h>
+#include <Interop/Experience.h>
 #include <Misc/SHPScale.h>
 #include <cmath>
 
@@ -215,10 +216,12 @@ namespace
 	DWORD aresExperienceContinue;
 	DWORD aresExperienceReturn;
 
-	bool __fastcall ScaleAresWeightedExperience(const TechnoClass* recipient, int weightedPoints, double* result)
+	bool __fastcall ScaleAresWeightedExperience(TechnoClass* recipient, int weightedPoints, int recipientCost, double* result)
 	{
 		const double multiplier = GetExperienceMultiplier(recipient);
 		*result = weightedPoints * multiplier;
+		if (ExperienceBridge::TryAward(recipient, recipientCost, *result, ExperienceBridge::AresKill))
+			return false; // Consumer settled the award; use the existing Ares epilogue.
 		return multiplier != 0.0;
 	}
 
@@ -231,6 +234,7 @@ namespace
 			mov edx, [esp + 3Ch] // original ESP+18h: Ares' integer award
 			lea eax, [esp + 44h] // original ESP+20h: Ares' double local
 			push eax
+			push esi // Ares already resolved the recipient cost before this bridge.
 			call ScaleAresWeightedExperience
 			test al, al
 			jz no_award
@@ -285,11 +289,17 @@ DEFINE_HOOK(0x74FF50, VeterancyStruct_AddKillExperience_AttachEffect, 0x8)
 	// These three callers pass the embedded Veterancy of the actual recipient.
 	// RegisterDestruction has already selected the killer, transport, spawn
 	// owner or firing occupant. The other callers are squid and temporal rewards.
+	unsigned origin;
 	switch (R->Stack<DWORD>(0))
 	{
 	case 0x702FF5:
+		origin = ExperienceBridge::NativeKill;
+		break;
 	case 0x629C5B:
+		origin = ExperienceBridge::Squid;
+		break;
 	case 0x71A97D:
+		origin = ExperienceBridge::Temporal;
 		break;
 	default:
 		return 0;
@@ -305,6 +315,10 @@ DEFINE_HOOK(0x74FF50, VeterancyStruct_AddKillExperience_AttachEffect, 0x8)
 	static_assert(offsetof(TechnoClass, Veterancy) == 0x150);
 	auto* recipient = reinterpret_cast<TechnoClass*>(reinterpret_cast<char*>(veterancy) - offsetof(TechnoClass, Veterancy));
 	const double multiplier = GetExperienceMultiplier(recipient);
+	const bool kill = origin == ExperienceBridge::NativeKill;
+	if (ExperienceBridge::TryAward(recipient, recipientCost, static_cast<double>(victimPoints) * multiplier, origin,
+		kill ? R->ESI<TechnoClass*>() : nullptr, kill ? R->EDI<TechnoClass*>() : nullptr))
+		return ReturnFromAward;
 	if (multiplier == 0.0)
 		return ReturnFromAward;
 	if (multiplier == 1.0)
