@@ -125,7 +125,7 @@ private:
 	template <typename T>
 	bool Serialize(T& Stm);
 
-	bool IsAvailableForTaunt() const;
+	bool IsAvailableForTaunt();
 	std::vector<TechnoClass*> TauntTargets;
 	size_t TauntCursor = 0;
 	size_t TauntRemaining = 0;

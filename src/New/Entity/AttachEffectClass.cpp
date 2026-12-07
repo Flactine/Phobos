@@ -215,7 +215,7 @@ void AttachEffectClass::ClearTauntTargets()
 	}
 }
 
-bool AttachEffectClass::IsAvailableForTaunt() const
+bool AttachEffectClass::IsAvailableForTaunt()
 {
 	return this->Techno && this->Techno->IsAlive && this->Techno->Health > 0
 		&& this->Techno->IsOnMap && !this->Techno->InLimbo
