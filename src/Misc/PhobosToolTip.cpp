@@ -13,6 +13,7 @@
 #include <Ext/Sidebar/SWSidebar/SWSidebarClass.h>
 #include <Ext/Sidebar/UniqueButton/UniqueTechnoColumnClass.h>
 #include <Ext/Sidebar/SelectedButton/SelectedInfoClass.h>
+#include <Interop/Carryall.h>
 
 #include <sstream>
 #include <iomanip>
@@ -274,6 +275,9 @@ bool PhobosToolTip::HelpText_Object(ObjectClass* pObject, const wchar_t* pUIName
 
 	for (auto pUnit = pTechno->Passengers.GetFirstPassenger(); pUnit; pUnit = abstract_cast<FootClass*>(pUnit->NextObject))
 		AddCount(pUnit->GetTechnoType());
+
+	if (auto const pPayloadType = CarryallInterop::PayloadType(pTechno))
+		AddCount(pPayloadType);
 
 	if (counts.empty())
 		return false;
