@@ -125,6 +125,10 @@ bool Phobos::Config::DevelopmentCommands = true;
 bool Phobos::Config::DamageNumbersCommand = false;
 bool Phobos::Config::ShowCameo_Enable = true;
 bool Phobos::Config::ToolTipCargo = true;
+bool Phobos::Config::AEStatusIcons = false;
+bool Phobos::Config::AEStatusIconsOnlySelected = false;
+int Phobos::Config::AEStatusIconsOffsetX = 0;
+int Phobos::Config::AEStatusIconsOffsetY = -6;
 bool Phobos::Config::LightConvert_AutoFix = true;
 
 bool Phobos::Misc::CustomGS = false;
@@ -189,6 +193,14 @@ DEFINE_HOOK(0x5FACDF, OptionsClass_LoadSettings_LoadPhobosSettings, 0x5)
 	Phobos::Config::ShowGameTime_BoardOpacity = CCINIClass::INI_RA2MD.ReadInteger(phobosSection, "ShowGameTime.BoardOpacity", 40);
 	Phobos::Config::ShowCameo_Enable = CCINIClass::INI_RA2MD.ReadBool(phobosSection, "ShowCameo.Enable", true);
 	Phobos::Config::ToolTipCargo = CCINIClass::INI_RA2MD.ReadBool(phobosSection, "ToolTip.Cargo", true);
+	Phobos::Config::AEStatusIcons = CCINIClass::INI_RA2MD.ReadBool(phobosSection, "AE.StatusIcons", false);
+	Phobos::Config::AEStatusIconsOnlySelected = CCINIClass::INI_RA2MD.ReadBool(phobosSection, "AE.StatusIcons.OnlySelected", false);
+	Point2D defaultIconOffset { 0, -6 };
+	Point2D iconOffset {};
+	CCINIClass::INI_RA2MD.ReadPoint2D(iconOffset, phobosSection,
+		"AE.StatusIcons.Offset", defaultIconOffset);
+	Phobos::Config::AEStatusIconsOffsetX = iconOffset.X;
+	Phobos::Config::AEStatusIconsOffsetY = iconOffset.Y;
 	Phobos::Config::LightConvert_AutoFix = CCINIClass::INI_RA2MD.ReadBool(phobosSection, "LightConvert.AutoFix", true);
 
 	// 移植自 MO_ExperienceEnhancements 的功能模块配置（各自模块自持）

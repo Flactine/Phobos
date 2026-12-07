@@ -180,6 +180,10 @@ public:
 		static bool DamageNumbersCommand;
 		static bool ShowCameo_Enable;
 		static bool ToolTipCargo;
+		static bool AEStatusIcons;
+		static bool AEStatusIconsOnlySelected;
+		static int AEStatusIconsOffsetX;
+		static int AEStatusIconsOffsetY;
 		static bool LightConvert_AutoFix;
 	};
 

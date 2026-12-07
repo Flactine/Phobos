@@ -33,4 +33,19 @@ inline double SpeedRate(FootClass* unit)
     }();
     return query ? query(unit) : 1.0;
 }
+inline HRESULT RequestBoarding(TechnoClass* carrier, FootClass* passenger)
+{
+    using Request = HRESULT(__stdcall*)(TechnoClass*, FootClass*);
+    static HMODULE observed = nullptr;
+    static Request request = nullptr;
+    const auto module = GetModuleHandleW(L"Kaleidoscope.dll");
+    if (module != observed)
+    {
+        observed = module;
+        request = module ? reinterpret_cast<Request>(GetProcAddress(module,
+            "_Kaleidoscope_Carryall_RequestBoarding@8")) : nullptr;
+    }
+    return request ? request(carrier, passenger) : S_FALSE;
+}
+
 }

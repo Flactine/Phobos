@@ -6,6 +6,7 @@
 
 #include <HouseClass.h>
 #include <ShapeButtonClass.h>
+#include <WWKeyboardClass.h>
 
 bool DistributionModeHoldDownCommandClass::Enabled = false;
 bool DistributionModeHoldDownCommandClass::OnMessageShowed = false;
@@ -188,12 +189,17 @@ void DistributionModeHoldDownCommandClass::DistributionSpreadModeReduce()
 	Phobos::Config::DistributionSpreadMode = std::max(0, Phobos::Config::DistributionSpreadMode - 1);
 }
 
-void __fastcall DistributionModeHoldDownCommandClass::ClickedWaypoint(ObjectClass* pSelect, int idxPath, signed char idxWP)
+static void AssignSelectedWaypoint(ObjectClass* pSelect, int idxPath, signed char idxWP)
 {
 	pSelect->AssignPlanningPath(idxPath, idxWP);
 
 	if (const auto pFoot = abstract_cast<FootClass*, true>(pSelect))
 		pFoot->unknown_bool_430 = false;
+}
+
+void __fastcall DistributionModeHoldDownCommandClass::ClickedWaypoint(ObjectClass* pSelect, int idxPath, signed char idxWP)
+{
+	AssignSelectedWaypoint(pSelect, idxPath, idxWP);
 
 	if (const auto pExt = TechnoExt::TryFetch(abstract_cast<TechnoClass*, true>(pSelect)))
 	{
@@ -250,6 +256,57 @@ void __fastcall DistributionModeHoldDownCommandClass::AreaGuardAction(TechnoClas
 	}
 }
 
+static bool IsGroupTransportTarget(ObjectClass* pTarget)
+{
+	if (ObjectClass::CurrentObjects.Count <= 1)
+		return false;
+
+	const auto pTransport = abstract_cast<UnitClass*>(pTarget);
+	return pTransport && pTransport->Type->Passengers > 0
+		&& HouseClass::CurrentPlayer->IsAlliedWith(pTransport->Owner);
+}
+
+// Both the tactical display and radar use Best_Selected_Object. Only reconsider
+// its default navigation/selection result, and keep explicit modifier commands.
+static Action GetGroupTransportAction(ObjectClass* pRepresentative, ObjectClass* pTarget)
+{
+	const Action action = pRepresentative->MouseOverObject(pTarget);
+	if (action != Action::NoMove && action != Action::NoEnter && action != Action::None
+		&& action != Action::Select && action != Action::Move)
+		return action;
+
+	if (!IsGroupTransportTarget(pTarget))
+		return action;
+
+	const auto keyboard = WWKeyboardClass::Instance;
+	if (keyboard->IsForceSelectKeyPressed() || keyboard->IsForceMoveKeyPressed() || keyboard->IsForceFireKeyPressed())
+		return action;
+
+	for (const auto pSelected : ObjectClass::CurrentObjects)
+	{
+		if (pSelected != pRepresentative && pSelected != pTarget && pSelected->MouseOverObject(pTarget) == Action::Enter)
+			return Action::Enter;
+	}
+
+	return action;
+}
+
+DEFINE_HOOK(0x692639, ScrollClass_WhatAction_GroupTransport, 0x5)
+{
+	GET(ObjectClass*, pRepresentative, EAX);
+	GET(ObjectClass*, pTarget, ESI);
+	R->EAX(GetGroupTransportAction(pRepresentative, pTarget));
+	return 0x692643;
+}
+
+DEFINE_HOOK(0x653C79, RadarClass_Action_GroupTransport, 0x6)
+{
+	GET(ObjectClass*, pRepresentative, EAX);
+	GET_STACK(ObjectClass*, pTarget, 0x1C);
+	R->EAX(GetGroupTransportAction(pRepresentative, pTarget));
+	return 0x653C86;
+}
+
 DEFINE_HOOK(0x4AE7B3, DisplayClass_ActiveClickWith_Iterate, 0x0)
 {
 	enum { SkipGameCode = 0x4AE99B };
@@ -258,37 +315,45 @@ DEFINE_HOOK(0x4AE7B3, DisplayClass_ActiveClickWith_Iterate, 0x0)
 
 	if (count > 0)
 	{
-		{
-			GET_STACK(int, idxPath, STACK_OFFSET(0x18, -0x8));
-			GET_STACK(unsigned char, idxWP, STACK_OFFSET(0x18, -0xC));
-
-			for (const auto& pSelect : ObjectClass::CurrentObjects)
-			{
-				DistributionModeHoldDownCommandClass::ClickedWaypoint(pSelect, idxPath, idxWP);
-			}
-		}
-
+		GET_STACK(int, idxPath, STACK_OFFSET(0x18, -0x8));
+		GET_STACK(unsigned char, idxWP, STACK_OFFSET(0x18, -0xC));
 		GET_STACK(ObjectClass* const, pTarget, STACK_OFFSET(0x18, 0x4));
 		GET_STACK(Action const, action, STACK_OFFSET(0x18, 0xC));
+
+		const auto pTechno = abstract_cast<TechnoClass*>(pTarget);
+		const bool distribute = DistributionModeHoldDownCommandClass::Enabled
+			&& Phobos::Config::DistributionSpreadMode && count > 1 && action != Action::NoMove
+			&& !PlanningNodeClass::PlanningModeActive && pTechno && !pTechno->IsInAir()
+			&& (HouseClass::CurrentPlayer->IsAlliedWith(pTechno->Owner)
+				? Phobos::Config::AllowDistributionCommand_AffectsAllies
+				: Phobos::Config::AllowDistributionCommand_AffectsEnemies);
+
+		if (!distribute && action == Action::Enter && IsGroupTransportTarget(pTarget))
+		{
+			for (const auto& pSelect : ObjectClass::CurrentObjects)
+			{
+				if (pSelect == pTarget || pSelect->MouseOverObject(pTarget) != Action::Enter)
+					continue;
+
+				AssignSelectedWaypoint(pSelect, idxPath, idxWP);
+				pSelect->ObjectClickedAction(Action::Enter, pTarget, false);
+				Unsorted::MoveFeedback = false;
+			}
+
+			Unsorted::MoveFeedback = true;
+			return SkipGameCode;
+		}
+
+		for (const auto& pSelect : ObjectClass::CurrentObjects)
+			DistributionModeHoldDownCommandClass::ClickedWaypoint(pSelect, idxPath, idxWP);
 
 		if (pTarget)
 		{
 			const int spreadMode = Phobos::Config::DistributionSpreadMode;
 			const int filterMode = Phobos::Config::DistributionFilterMode;
 			const bool noMove = !Phobos::Config::ApplyNoMoveCommand;
-			const auto pTechno = abstract_cast<TechnoClass*, true>(pTarget);
-
 			// Distribution mode main
-			if (DistributionModeHoldDownCommandClass::Enabled
-				&& spreadMode
-				&& count > 1
-				&& action != Action::NoMove
-				&& !PlanningNodeClass::PlanningModeActive
-				&& pTechno
-				&& !pTechno->IsInAir()
-				&& (HouseClass::CurrentPlayer->IsAlliedWith(pTechno->Owner)
-					? Phobos::Config::AllowDistributionCommand_AffectsAllies
-					: Phobos::Config::AllowDistributionCommand_AffectsEnemies))
+			if (distribute)
 			{
 				VocClass::PlayGlobal(RulesExt::Global()->AddDistributionModeCommandSound, 0x2000, 1.0);
 				const bool targetIsNeutral = pTechno->Owner->IsNeutral();

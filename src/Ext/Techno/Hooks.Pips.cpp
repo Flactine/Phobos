@@ -262,6 +262,12 @@ DEFINE_HOOK(0x6F5EE3, TechnoClass_DrawExtras_DrawAboveHealth, 0x9)
 	GET(TechnoClass*, pThis, EBP);
 	GET_STACK(RectangleStruct*, pBounds, STACK_OFFSET(0x98, 0x8));
 
+	if (Phobos::Config::AEStatusIcons)
+	{
+		GET_STACK(const Point2D*, pLocation, STACK_OFFSET(0x98, 0x4));
+		TechnoExt::DrawAEStatusIcons(pThis, *pLocation, pBounds);
+	}
+
 	const auto pCell = MapClass::Instance.TryGetCellAt(pThis->GetCenterCoords());
 
 	if ((pCell && !pCell->IsFogged() && !pCell->IsShrouded()) || pThis->IsSelected || pThis->IsMouseHovering)

@@ -10,6 +10,162 @@
 #include <Ext/SWType/Body.h>
 #include <Ext/House/Body.h>
 
+void TechnoExt::DrawAEStatusIcons(TechnoClass* pThis, const Point2D& drawLocation, RectangleStruct* pBounds)
+{
+	if (Phobos::Config::AEStatusIconsOnlySelected && !pThis->IsSelected && !pThis->IsMouseHovering)
+		return;
+
+	const auto pPlayer = HouseClass::CurrentPlayer;
+	if (!pPlayer)
+		return;
+
+	const auto pExt = TechnoExt::Fetch(pThis);
+	if (pExt->AttachedEffects.empty() || pThis->VisualCharacter(false, nullptr) == VisualType::Hidden)
+		return;
+
+	const auto pCell = MapClass::Instance.TryGetCellAt(pThis->GetCenterCoords());
+	if (!pPlayer->IsObserver() && (!pCell || pCell->IsShrouded() || pCell->IsFogged()))
+		return;
+
+	const auto pType = pThis->GetTechnoType();
+	const auto objectType = pThis->WhatAmI();
+	enum Stat { Firepower, Armor, Range, RateOfFire, Speed, StatCount };
+	std::array<unsigned, StatCount> signs {};
+	const auto add = [&](Stat stat, double change)
+	{
+		if (change > 0.0)
+			signs[stat] |= 1;
+		else if (change < 0.0)
+			signs[stat] |= 2;
+	};
+
+	const bool multiWeapon = pExt->TypeExtData->MultiWeapon.Get() || (pType->TurretCount > 0 && pType->WeaponCount > 0);
+	const int weaponCount = multiWeapon ? pType->WeaponCount : 2;
+	for (const auto& effect : pExt->AttachedEffects)
+	{
+		if (!effect->IsActive())
+			continue;
+
+		const auto pEffectType = effect->GetType();
+		add(Firepower, pEffectType->FirepowerMultiplier.Get() - 1.0);
+		if (!effect->ArmorMultiplierTimer.InProgress())
+			add(Armor, pEffectType->ArmorMultiplier.Get() - 1.0);
+		add(RateOfFire, 1.0 - pEffectType->ROFMultiplier.Get());
+		if (objectType != AbstractType::Building)
+			add(Speed, pEffectType->SpeedMultiplier.Get() - 1.0);
+
+		const double multiplier = pEffectType->WeaponRange_Multiplier.Get();
+		const double extra = pEffectType->WeaponRange_ExtraRange.Get();
+		if ((multiplier == 1.0 && extra == 0.0) || signs[Range] == 3)
+			continue;
+
+		const auto applyRange = [&](WeaponTypeClass* weapon, int original)
+		{
+			if (original == -512
+				|| (!pEffectType->WeaponRange_AllowWeapons.empty() && !pEffectType->WeaponRange_AllowWeapons.Contains(weapon))
+				|| pEffectType->WeaponRange_DisallowWeapons.Contains(weapon))
+				return;
+
+			const int range = GeneralUtils::SafeMultiply(original, std::max(multiplier, 0.0));
+			add(Range, std::max(0.0, range + extra * Unsorted::LeptonsPerCell) - original);
+		};
+
+		if (pThis->CanOccupyFire())
+			applyRange(nullptr, int(RulesClass::Instance->OccupyWeaponRange * Unsorted::LeptonsPerCell));
+		else
+		{
+			for (int i = 0; i < weaponCount; ++i)
+			{
+				const auto pSlot = pThis->GetWeapon(i);
+				if (const auto pWeapon = pSlot ? pSlot->WeaponType : nullptr)
+					applyRange(pWeapon, pWeapon->Range);
+			}
+		}
+	}
+
+	if (std::none_of(signs.begin(), signs.end(), [](unsigned value) { return value != 0; }))
+		return;
+
+	static auto* const palette = []
+	{
+		const auto colors = FileSystem::AllocatePalette("aestat.pal");
+		if (!colors)
+			return static_cast<ConvertClass*>(nullptr);
+
+		auto* const convert = GameCreate<ConvertClass>(*colors, *colors, DSurface::Temp, 1, false);
+		GameDelete(colors);
+		return convert;
+	}();
+	if (!palette)
+		return;
+
+	static const std::array<std::array<SHPStruct*, 2>, StatCount> shapes {{
+		{ FileSystem::LoadSHPFile("aefirp.shp"), FileSystem::LoadSHPFile("aefirm.shp") },
+		{ FileSystem::LoadSHPFile("aearmp.shp"), FileSystem::LoadSHPFile("aearmm.shp") },
+		{ FileSystem::LoadSHPFile("aerngp.shp"), FileSystem::LoadSHPFile("aerngm.shp") },
+		{ FileSystem::LoadSHPFile("aerofp.shp"), FileSystem::LoadSHPFile("aerofm.shp") },
+		{ FileSystem::LoadSHPFile("aespdp.shp"), FileSystem::LoadSHPFile("aespdm.shp") }
+	}};
+
+	constexpr int halfIconSize = 7;
+	constexpr int step = 16;
+	const int gap = 4 + std::max(0, Phobos::Config::AEStatusIconsOffsetX);
+	const int iconY = drawLocation.Y + Phobos::Config::AEStatusIconsOffsetY;
+
+	RectangleStruct renderBounds {};
+	pThis->GetRenderDimensions(&renderBounds);
+	// Voxel units can lack a native SHP rectangle. Leave room for their hull
+	// and turret even when the selection bracket is narrower than the model.
+	const int halfWidth = objectType == AbstractType::Infantry ? 10 : 36;
+	int left = drawLocation.X - halfWidth;
+	int right = drawLocation.X + halfWidth;
+	if (renderBounds.Width > 0)
+	{
+		const auto client = TacticalClass::Instance->CoordsToClient(pThis->GetRenderCoords()).first;
+		const int clipOffset = drawLocation.X - client.X;
+		const int renderLeft = renderBounds.X + clipOffset;
+		const int renderRight = renderLeft + renderBounds.Width;
+		if (pType->Voxel)
+		{
+			left = std::min(left, renderLeft);
+			right = std::max(right, renderRight);
+		}
+		else
+		{
+			left = renderLeft;
+			right = renderRight;
+		}
+	}
+
+	const int tick = Unsorted::CurrentFrame / 3;
+	for (int side = 0; side < 2; ++side)
+	{
+		const auto sign = 1u << side;
+		const auto iconCount = std::count_if(signs.begin(), signs.end(), [sign](unsigned value) { return (value & sign) != 0; });
+		if (!iconCount)
+			continue;
+
+		const int direction = side == 0 ? -1 : 1;
+		const int edge = side == 0 ? left : right;
+		const int x = edge + direction * (gap + halfIconSize);
+		int y = iconY - static_cast<int>(iconCount - 1) * (step / 2);
+		for (int stat = 0; stat < StatCount; ++stat)
+		{
+			if (!(signs[stat] & sign))
+				continue;
+
+			Point2D position { x, y };
+			y += step;
+			const auto shape = shapes[stat][side];
+			if (!shape || shape->Frames <= 0 || position.Y < halfIconSize)
+				continue;
+
+			DSurface::Temp->DrawSHP(palette, shape, tick % shape->Frames, &position, pBounds,
+				BlitterFlags::Centered | BlitterFlags::bf_400, 0, 0, ZGradient::Ground, 1000, 0, nullptr, 0, 0, 0);
+		}
+	}
+}
+
 void TechnoExt::DrawSelfHealPips(TechnoClass* pThis, Point2D* pLocation, RectangleStruct* pBounds)
 {
 	if (!RulesExt::Global()->GainSelfHealAllowMultiplayPassive && pThis->Owner->Type->MultiplayPassive)

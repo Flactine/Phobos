@@ -1,6 +1,7 @@
 ﻿#include "Body.h"
 
 #include <Ext/Scenario/Body.h>
+#include <Interop/Carryall.h>
 
 ScriptExt::ExtContainer ScriptExt::ExtMap;
 
@@ -368,6 +369,13 @@ void ScriptExt::LoadIntoTransports(TeamClass* pTeam)
 					&& size <= sizeLimit
 					&& size <= transportSize)
 				{
+					// Start Carryall's landing/Enter scheduler before waiting for landing.
+					const auto boarding = CarryallInterop::RequestBoarding(pTransport, pUnit);
+					if (boarding == S_OK)
+						return;
+					if (FAILED(boarding))
+						continue;
+
 					// If is still flying wait a bit more
 					if (pTransport->IsInAir())
 						return;

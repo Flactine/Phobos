@@ -539,6 +539,8 @@ In `aimd.ini`:
 x=10103,0
 ```
 
+When paired with the updated Kaleidoscope, airborne Carryall transports receive boarding requests before the landing wait. This starts their existing landing and native Enter scheduler. Capacity reservations and passenger eligibility are shared with manual boarding. Other transports and older/missing bridge modules retain the existing path.
+
 ##### `10104` Chronoshift to Enemy Base
 
 - Chronoshifts the members of the TeamType using first available `Type=ChronoSphere` superweapon to a location within `[General] -> AISafeDistance` (plus the additional distance defined in parameter, can be negative) cells from enemy house's base. The superweapon must be charged up to atleast `[General] -> AIMinorSuperReadyPercent` percentage of its recharge time to be available for use by this action.
