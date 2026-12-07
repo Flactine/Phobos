@@ -3606,6 +3606,12 @@ msgid ""
 "drawn while its firer was at the same horizontal position as its target"
 msgstr "修复了当开火者与目标处于相同水平位置时绘制波（例如 `IsSonic=true`）会导致崩溃或内存损坏的问题"
 
+msgid "**musedash188**:"
+msgstr "**musedash188**："
+
+msgid "Power requirements for `FactoryPlant`, `SpySat` and `OrePurifier` building facilities"
+msgstr "工业工厂、间谍卫星和矿石精炼器的供电要求"
+
 msgid "**MagicShiba**:"
 msgstr "**MagicShiba**："
 
