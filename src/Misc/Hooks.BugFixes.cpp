@@ -3697,6 +3697,7 @@ DEFINE_HOOK(0x55B5FF, LogicClass_AI_UpdateObjects, 0x5)
 	// Death can remove objects or run other effects. Settle after all Updates,
 	// including effects attached to units whose AI was skipped by freezing.
 	AttachEffectClass::ProcessAutoDeaths();
+	AttachEffectClass::ProcessTaunts();
 	return SkipGameCode;
 }
 

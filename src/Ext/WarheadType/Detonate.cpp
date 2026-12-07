@@ -340,8 +340,7 @@ void WarheadTypeExt::DetonateOnOneUnit(HouseClass* pHouse, TechnoClass* pTarget,
 	if (this->PenetratesTransport_Level > 0 && damage)
 		this->ApplyPenetratesTransport(pTarget, pOwner, pHouse, coords, damage, distance);
 
-	if (this->Taunt && pOwner && !TechnoExt::DriverKilled(pTarget))
-		pTarget->Override_Mission(Mission::Attack, pOwner, nullptr);
+	this->ApplyTaunt(pTarget, pOwner);
 
 	// Apply knockup and traction effects
 	if (this->KnockUp)
@@ -1345,4 +1344,10 @@ void WarheadTypeExt::ExtData::IvanBombDetonate(TechnoClass* pOwner, TechnoClass*
 		if (const auto pParasite = static_cast<FootClass*>(pTarget)->ParasiteEatingMe)
 			needsDetonate(pParasite->AttachedBomb);
 	}
+}
+
+void WarheadTypeExt::ApplyTaunt(TechnoClass* pTarget, TechnoClass* pOwner) const
+{
+	if (this->Taunt && pOwner && !TechnoExt::DriverKilled(pTarget))
+		pTarget->Override_Mission(Mission::Attack, pOwner, nullptr);
 }

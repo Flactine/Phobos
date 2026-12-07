@@ -242,6 +242,9 @@ void AttachEffectTypeClass::LoadFromINI(CCINIClass* pINI)
 	this->ReflectDamage_Override.Read(exINI, pSection, "ReflectDamage.Override");
 	this->ReflectDamage_UseInvokerAsOwner.Read(exINI, pSection, "ReflectDamage.UseInvokerAsOwner");
 
+	this->Taunt_Warhead.Read(exINI, pSection, "Taunt.Warhead");
+	this->Taunt_RequiredAttachEffects.Read(exINI, pSection, "Taunt.RequiredAttachEffects");
+	this->Taunt_Delay.Read(exINI, pSection, "Taunt.Delay");
 	this->Vampire.Read(exINI, pSection, "Vampire");
 	this->Vampire_Warhead.Read(exINI, pSection, "Vampire.Warhead");
 	this->Vampire_Warhead_Detonate.Read(exINI, pSection, "Vampire.Warhead.Detonate");
@@ -407,6 +410,9 @@ void AttachEffectTypeClass::Serialize(T& Stm)
 		.Process(this->ReflectDamage_Delay)
 		.Process(this->ReflectDamage_Override)
 		.Process(this->ReflectDamage_UseInvokerAsOwner)
+		.Process(this->Taunt_Warhead)
+		.Process(this->Taunt_RequiredAttachEffects)
+		.Process(this->Taunt_Delay)
 		.Process(this->Vampire)
 		.Process(this->Vampire_Warhead)
 		.Process(this->Vampire_Warhead_Detonate)

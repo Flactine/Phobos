@@ -41,13 +41,18 @@ bool WarheadTypeExt::CanTargetHouse(HouseClass* pHouse, TechnoClass* pTarget) co
 
 bool WarheadTypeExt::CanAffectTarget(TechnoClass* pTarget) const
 {
+	return this->CanAffectTarget(pTarget, this->DamageAreaInvoker);
+}
+
+bool WarheadTypeExt::CanAffectTarget(TechnoClass* pTarget, TechnoClass* pInvoker) const
+{
 	if (!this->IsHealthInThreshold(pTarget))
 		return false;
 
 	if (!IsVeterancyInThreshold(pTarget))
 		return false;
 
-	if (!IsInvokerAllowed(pTarget, this->DamageAreaInvoker))
+	if (!IsInvokerAllowed(pTarget, pInvoker))
 		return false;
 
 	if (!this->EffectsRequireVerses)

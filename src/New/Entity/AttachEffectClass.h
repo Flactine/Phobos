@@ -9,6 +9,7 @@ class AttachEffectClass
 public:
 	static std::vector<AttachEffectClass*> Array;
 	static void ProcessAutoDeaths();
+	static void ProcessTaunts();
 	static void RebuildAutoDeathEffectsAfterLoad();
 
 	AttachEffectClass();
@@ -121,6 +122,10 @@ private:
 	template <typename T>
 	bool Serialize(T& Stm);
 
+	bool IsAvailableForTaunt() const;
+	size_t TauntCursor = 0;
+	size_t TauntRemaining = 0;
+	CDTimerClass TauntTimer;
 	int Duration;
 	int DurationOverride;
 	int Delay;

@@ -684,7 +684,9 @@ public:
 	void ApplyOwnerChange(HouseClass* pHouse, TechnoClass* pTarget);
 public:
 	bool CanTargetHouse(HouseClass* pHouse, TechnoClass* pTechno) const;
+	void ApplyTaunt(TechnoClass* pTarget, TechnoClass* pOwner) const;
 	bool CanAffectTarget(TechnoClass* pTarget) const;
+	bool CanAffectTarget(TechnoClass* pTarget, TechnoClass* pInvoker) const;
 	bool CanAffectInvulnerable(TechnoClass* pTarget) const;
 	int CanAffectInvulnerable(TechnoClass* pTarget, const int damage) const;
 	bool EligibleForFullMapDetonation(TechnoClass* pTechno, TechnoTypeClass* pType, HouseClass* pOwner) const;

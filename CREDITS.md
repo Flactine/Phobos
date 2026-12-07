@@ -1070,3 +1070,5 @@ This page lists all the individual contributions to the project by their author.
 - **凌风之云awa** - Bounded refill of prepared permanent-defense and wall jobs through the existing paid defense slot.
 
 - **凌风之云awa** - Opt-in AI warhead retaliation control and War of Dawn VenusSpecial integration, preserving source attribution; verified VenusSpecial evidence and removed temporary diagnostics.
+
+- **凌风之云awa** - Bounded AE taunt auras using Phobos warhead targeting and active AE markers.

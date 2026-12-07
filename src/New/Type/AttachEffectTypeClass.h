@@ -141,6 +141,9 @@ public:
 	Valueable<int> ReflectDamage_Delay;
 	Nullable<int> ReflectDamage_Override;
 	Valueable<bool> ReflectDamage_UseInvokerAsOwner;
+	Valueable<WarheadTypeClass*> Taunt_Warhead { nullptr };
+	ValueableVector<AttachEffectTypeClass*> Taunt_RequiredAttachEffects;
+	Valueable<int> Taunt_Delay { 30 };
 	Valueable<bool> Vampire;
 	Nullable<WarheadTypeClass*> Vampire_Warhead;
 	Valueable<bool> Vampire_Warhead_Detonate;

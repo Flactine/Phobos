@@ -6,6 +6,7 @@
 #include <Ext/Techno/Body.h>
 #include <Ext/WeaponType/Body.h>
 #include <Ext/Foot/Body.h>
+#include <Ext/WarheadType/Body.h>
 #include <optional>
 
 std::vector<AttachEffectClass*> AttachEffectClass::Array;
@@ -13,6 +14,8 @@ std::vector<AttachEffectClass*> AttachEffectClass::Array;
 namespace
 {
 	std::vector<AttachEffectClass*> AutoDeathEffects;
+	std::vector<AttachEffectClass*> TauntEffects;
+	size_t TauntSourceCursor = 0;
 
 	void TrackAutoDeathEffect(AttachEffectClass* pEffect)
 	{
@@ -117,10 +120,14 @@ AttachEffectClass::AttachEffectClass(AttachEffectTypeClass* pType, TechnoClass* 
 	AttachEffectClass::Array.emplace_back(this);
 	if (pType->AutoDeath_Behavior.isset())
 		TrackAutoDeathEffect(this);
+	if (pType->Taunt_Warhead && !pType->Taunt_RequiredAttachEffects.empty())
+		TauntEffects.push_back(this);
 }
 
 AttachEffectClass::~AttachEffectClass()
 {
+	std::erase(TauntEffects, this);
+	if (TauntEffects.empty()) TauntSourceCursor = 0;
 	if (std::erase(AutoDeathEffects, this))
 		if (auto* registry = AttachmentRuntime::Lifetimes<AttachEffectClass>())
 			registry->Remove(this);
@@ -161,10 +168,83 @@ void AttachEffectClass::RebuildAutoDeathEffectsAfterLoad()
 		for (auto* pEffect : AutoDeathEffects)
 			registry->Remove(pEffect);
 
+	TauntEffects.clear();
+	TauntSourceCursor = 0;
+	for (auto* pEffect : Array)
+		if (pEffect->Type && pEffect->Type->Taunt_Warhead && !pEffect->Type->Taunt_RequiredAttachEffects.empty())
+			TauntEffects.push_back(pEffect);
+
 	AutoDeathEffects.clear();
 	for (auto* pEffect : Array)
 		if (pEffect->Type && pEffect->Type->AutoDeath_Behavior.isset())
 			TrackAutoDeathEffect(pEffect);
+}
+
+bool AttachEffectClass::IsAvailableForTaunt() const
+{
+	return this->Techno && this->Techno->IsAlive && this->Techno->Health > 0
+		&& this->Techno->IsOnMap && !this->Techno->InLimbo
+		&& !this->Techno->IsSinking && !this->Techno->IsBeingWarpedOut()
+		&& this->HasInitialized && !this->IsUnderTemporal && !this->IsInTunnel
+		&& this->IsActive() && !this->ShouldBeDiscarded && !this->ShouldBeDiscardedNow();
+}
+
+void AttachEffectClass::ProcessTaunts()
+{
+	if (TauntEffects.empty() || Array.empty())
+		return;
+
+	// One emitter per frame, with a shared cap on source and marker work.
+	const size_t sourceChecks = (std::min)(TauntEffects.size(), size_t { 64 });
+	for (size_t i = 0; i < sourceChecks; ++i)
+	{
+		TauntSourceCursor %= TauntEffects.size();
+		auto* effect = TauntEffects[TauntSourceCursor++];
+		if (!effect->IsAvailableForTaunt())
+		{
+			effect->TauntRemaining = 0;
+			continue;
+		}
+
+		if (effect->TauntTimer.GetTimeLeft() > 0)
+			continue;
+
+		auto* source = effect->Techno;
+		auto* warhead = WarheadTypeExt::Fetch(effect->Type->Taunt_Warhead);
+		if (!warhead->Taunt)
+			continue;
+
+		if (!effect->TauntRemaining)
+		{
+			effect->TauntRemaining = Array.size();
+			effect->TauntCursor = 0;
+		}
+
+		const size_t targetChecks = (std::min)({ effect->TauntRemaining, Array.size(), size_t { 128 } });
+		for (size_t j = 0; j < targetChecks; ++j)
+		{
+			effect->TauntCursor %= Array.size();
+			auto* marker = Array[effect->TauntCursor++];
+			--effect->TauntRemaining;
+			const auto& required = effect->Type->Taunt_RequiredAttachEffects;
+			if (std::find(required.begin(), required.end(), marker->Type) == required.end()
+				|| marker->Techno == source || !marker->IsAvailableForTaunt())
+				continue;
+
+			auto* target = marker->Techno;
+			if (target->Target == source && target->GetCurrentMission() == Mission::Attack)
+				continue;
+
+			if (warhead->CanTargetHouse(source->Owner, target)
+				&& warhead->CanAffectTarget(target, source)
+				&& warhead->CanAffectInvulnerable(target))
+				warhead->ApplyTaunt(target, source);
+		}
+
+		if (!effect->TauntRemaining)
+			effect->TauntTimer.Start((std::max)(1, effect->Type->Taunt_Delay.Get()));
+		return;
+	}
 }
 
 void AttachEffectClass::ProcessAutoDeaths()
@@ -1551,6 +1631,9 @@ bool AttachEffectClass::Serialize(T& Stm)
 		.Process(this->ArmorMultiplierTimer)
 		.Process(this->ReflectDamageTimer)
 		.Process(this->VampireTimer)
+		.Process(this->TauntCursor)
+		.Process(this->TauntRemaining)
+		.Process(this->TauntTimer)
 		.Success();
 }
 
