@@ -109,14 +109,15 @@ void TechnoExt::DrawAEStatusIcons(TechnoClass* pThis, const Point2D& drawLocatio
 
 	constexpr int halfIconSize = 7;
 	constexpr int step = 16;
-	const int gap = 4 + std::max(0, Phobos::Config::AEStatusIconsOffsetX);
+	constexpr int defaultGap = 1;
+	const int gap = defaultGap + std::max(0, Phobos::Config::AEStatusIconsOffsetX);
 	const int iconY = drawLocation.Y + Phobos::Config::AEStatusIconsOffsetY;
 
 	RectangleStruct renderBounds {};
 	pThis->GetRenderDimensions(&renderBounds);
 	// Voxel units can lack a native SHP rectangle. Leave room for their hull
 	// and turret even when the selection bracket is narrower than the model.
-	const int halfWidth = objectType == AbstractType::Infantry ? 10 : 36;
+	const int halfWidth = objectType == AbstractType::Infantry ? 10 : 33;
 	int left = drawLocation.X - halfWidth;
 	int right = drawLocation.X + halfWidth;
 	if (renderBounds.Width > 0)
