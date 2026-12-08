@@ -7,6 +7,11 @@
 #include <SpawnManagerClass.h>
 #include <SuperClass.h>
 #include <MessageListClass.h>
+#include <CCINIClass.h>
+#include <Drawing.h>
+#include <FileFormats/SHP.h>
+#include <Interop/CampaignCinematic.h>
+#include <WWMouseClass.h>
 
 #include <Ext/Side/Body.h>
 #include <Ext/BuildingType/Body.h>
@@ -15,6 +20,128 @@ SelectedInfoClass SelectedInfoClass::Instance;
 
 namespace
 {
+	class ProtocolFooterButton final : public GadgetClass
+	{
+	public:
+		using StatusFn = HRESULT (__stdcall*)(int*, int*);
+		using ToggleFn = void (__stdcall*)();
+
+		ProtocolFooterButton(SHPStruct* shape, ConvertClass* palette, StatusFn status, ToggleFn toggle)
+			: GadgetClass(0, 0, shape->Width, shape->Height, GadgetFlag::LeftPress | GadgetFlag::LeftRelease, true),
+			Shape(shape), Palette(palette), Status(status), Toggle(toggle) { }
+
+		bool Draw(bool) override { return true; }
+		void OnMouseEnter() override
+		{
+			if (!Visible()) return;
+			Hovered = true;
+			SelectedInfoClass::Instance.IsHovering = true;
+			MouseClass::Instance.UpdateCursor(MouseCursorType::Default, false);
+		}
+		void OnMouseLeave() override
+		{
+			if (Hovered) SelectedInfoClass::Instance.IsHovering = false;
+			Hovered = Pressed = false;
+		}
+		bool Visible() const
+		{
+			return CanDraw() && Status(nullptr, nullptr) == S_OK;
+		}
+		bool Action(GadgetFlag flags, DWORD* key, KeyModifier modifier) override
+		{
+			if (!Visible()) { Pressed = false; return false; }
+			if (flags & GadgetFlag::LeftPress) Pressed = true;
+			const auto point = WWMouseClass::Instance->XY1;
+			const bool inside = point.X >= X && point.X < X + Width && point.Y >= Y && point.Y < Y + Height;
+			const bool activate = (flags & GadgetFlag::LeftRelease) && Pressed && inside;
+			if (flags & GadgetFlag::LeftRelease) Pressed = false;
+			GadgetClass::Action(flags, key, modifier);
+			if (activate) Toggle();
+			return true;
+		}
+		void DrawInfo()
+		{
+			int points = -1, progress = -1;
+			if (!CanDraw() || Status(&points, &progress) != S_OK) return;
+
+			auto* surface = DSurface::Composite;
+			const Point2D position{X, Y};
+			const RectangleStruct clip{0, 0, X + Width, Y + Height};
+			const int frame = Pressed ? 1 : Hovered && Shape->Frames > 3 ? 3 : 0;
+			surface->DrawSHP(Palette, Shape, frame, &position, &clip, BlitterFlags::bf_400,
+				0, 0, ZGradient::Ground, 1000, 0, nullptr, 0, 0, 0);
+
+			if (progress >= 0)
+			{
+				RectangleStruct bar{X + 3, Y + Height - 3, Width - 6, 1};
+				surface->FillRect(&bar, Drawing::RGB_To_Int(ColorStruct(24, 24, 28)));
+				bar.Width = bar.Width * progress / 1000;
+				if (bar.Width > 0) surface->FillRect(&bar, Drawing::RGB_To_Int(ColorStruct(226, 192, 105)));
+			}
+			if (points >= 0)
+			{
+				wchar_t label[5];
+				if (points <= 999) swprintf_s(label, L"%d", points);
+				else wcscpy_s(label, L"999+");
+				RectangleStruct bounds{X + 11, Y + 1, Width - 13, Height - 3};
+				Point2D textPosition{bounds.Width - 1, 1};
+				surface->DrawTextA(label, &bounds, &textPosition, Drawing::RGB_To_Int(248, 227, 171), 0,
+					TextPrintType::Point6 | TextPrintType::Right | TextPrintType::FullShadow);
+			}
+		}
+	private:
+		bool CanDraw() const
+		{
+			return !Disabled && Game::SpecialDialog == 0 && !ScenarioClass::Instance->UserInputLocked
+				&& !CampaignCinematicInterop::HideHud();
+		}
+		SHPStruct* Shape;
+		ConvertClass* Palette;
+		StatusFn Status;
+		ToggleFn Toggle;
+		bool Hovered = false;
+		bool Pressed = false;
+	};
+	ProtocolFooterButton* ProtocolButton = nullptr;
+	CustomPalette ProtocolButtonPalette;
+
+	void LayoutProtocolButton(const SelectedInfoClass& info, int footerWidth)
+	{
+		if (!ProtocolButton || !info.MainBottom) return;
+		ProtocolButton->X = info.MainBottom->X + footerWidth - 2;
+		ProtocolButton->Y = info.MainBottom->Y + (info.MainBottom->Height - ProtocolButton->Height) / 2;
+		ProtocolButton->Disabled = !Phobos::Config::SelectedDisplay_Enable || info.ObserverFooterOnly
+			|| ProtocolButton->X + ProtocolButton->Width > DSurface::Composite->GetWidth() - 150;
+	}
+
+	void InitProtocolButton(const SideExt& side)
+	{
+		const auto companion = GetModuleHandleW(L"Kaleidoscope.dll");
+		if (!companion) return;
+		const auto status = reinterpret_cast<ProtocolFooterButton::StatusFn>(
+			GetProcAddress(companion, "_Kaleidoscope_GetSelectedProtocolStatus@8"));
+		const auto toggle = reinterpret_cast<ProtocolFooterButton::ToggleFn>(
+			GetProcAddress(companion, "_Kaleidoscope_OpenSelectedProtocolButton@0"));
+		if (!status || !toggle) return;
+
+		char filename[64]{};
+		if (!CCINIClass::INI_UIMD.ReadString("Sidebar", "SelectedDisplay.ProtocolButton", "", filename, sizeof(filename)))
+			return;
+		auto* shape = FileSystem::LoadSHPFile(filename);
+		if (!shape || shape->Width < 24 || shape->Width > 80 || shape->Height < 13
+			|| shape->Height > SelectedInfoClass::FooterHeight || shape->Frames < 3)
+			return;
+		ProtocolButtonPalette.LoadFromINI(&CCINIClass::INI_UIMD, "Sidebar", "SelectedDisplay.ProtocolButtonPalette");
+		auto* palette = ProtocolButtonPalette.GetOrDefaultConvert(
+			side.SelectedInfo_Palette.GetOrDefaultConvert(FileSystem::ANIM_PAL));
+		if (!palette) return;
+		shape->Load();
+		ProtocolButton = GameCreate<ProtocolFooterButton>(shape, palette, status, toggle);
+		ProtocolButton->Disabled = true;
+		ProtocolButton->Zap();
+		GScreenClass::Instance.AddButton(ProtocolButton);
+	}
+
 	bool UseObserverFooter(bool hasSelection)
 	{
 		return !hasSelection && (Game::ObserverMode || HouseClass::IsCurrentPlayerObserver());
@@ -61,8 +188,24 @@ namespace
 	}
 }
 
+DEFINE_EXPORT(HRESULT, Phobos_GetSelectedProtocolButton, RectangleStruct* bounds)
+{
+	if (bounds) *bounds = {};
+	if (!ProtocolButton) return S_FALSE;
+	if (bounds && ProtocolButton->Visible())
+		*bounds = {ProtocolButton->X, ProtocolButton->Y, ProtocolButton->Width, ProtocolButton->Height};
+	return S_OK;
+}
+
 void SelectedInfoClass::InitClear()
 {
+	if (ProtocolButton)
+	{
+		GScreenClass::Instance.RemoveButton(ProtocolButton);
+		GameDelete(ProtocolButton);
+		ProtocolButton = nullptr;
+	}
+	ProtocolButtonPalette = {};
 	if (this->MainColumn)
 	{
 		GScreenClass::Instance.RemoveButton(this->MainColumn);
@@ -268,6 +411,7 @@ void SelectedInfoClass::InitIO()
 		}
 	}
 
+	InitProtocolButton(*pSideExt);
 	{
 		const auto pButton = GameCreate<SelectedBottomClass>(0, bottom - 21, 289, 21);
 		pButton->Zap();
@@ -422,6 +566,7 @@ void SelectedInfoClass::UpdateVisible()
 	const int footerWidth = CompactFooterWidth + extra + (compact ? 0 : MultiControlsWidth);
 	if (const auto& pButton = this->MainBottom)
 		pButton->Width = std::max(enable ? footerWidth : 17, cameoCount * CameoWidth);
+	LayoutProtocolButton(*this, footerWidth);
 
 	if (const auto& pButton = this->ToggleV)
 		pButton->X = enable ? 238 + extra : 2;
@@ -554,6 +699,8 @@ void SelectedInfoClass::DrawInfo()
 
 	if (const auto& pButton = this->MainBottom)
 		pButton->DrawInfo();
+	if (ProtocolButton)
+		ProtocolButton->DrawInfo();
 
 	if (const auto& pButton = this->ToggleV)
 		pButton->DrawInfo();
