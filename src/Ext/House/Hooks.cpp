@@ -1,4 +1,6 @@
-﻿#include <Misc/AICombatSupport.h>
+﻿#include <Misc/AIFailureDiagnostics.h>
+#include <Misc/AIStrategy.h>
+#include <Misc/AICombatSupport.h>
 #include <Misc/AIReactiveDefense.h>
 #include <Misc/AIPermanentDefense.h>
 #include "Body.h"
@@ -771,6 +773,8 @@ DEFINE_HOOK(0x4F8440, HouseCLass_Update_SpyEffectRadarJam, 0x5)
 	AITaskRegistry::Tick();
 	AITaskArbiter::Tick();
 	AICombatSupport::Tick();
+	AIStrategy::Tick();
+	AIFailureDiagnostics::Tick();
 	AIPermanentDefense::Snapshot(pThis,nullptr);
 
 	auto& radarJamTimer = HouseExt::Fetch(pThis)->SpyEffect_RadarJamTimer;

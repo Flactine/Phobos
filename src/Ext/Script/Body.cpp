@@ -1,4 +1,5 @@
-﻿#include "Body.h"
+﻿#include <Misc/AIStrategy.h>
+#include "Body.h"
 
 #include <Ext/Scenario/Body.h>
 #include <Interop/Carryall.h>
@@ -100,6 +101,12 @@ void ScriptExt::ProcessAction(TeamClass* pTeam)
 
 	switch (static_cast<PhobosScripts>(action))
 	{
+	case PhobosScripts::RaidApproach:
+		AIStrategy::Raid(pTeam,false);
+		break;
+	case PhobosScripts::RaidCapture:
+		AIStrategy::Raid(pTeam,true);
+		break;
 	case PhobosScripts::PlaySpeech:
 		ScriptExt::PlaySpeech(pTeam);
 		break;

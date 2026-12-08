@@ -1,4 +1,6 @@
-﻿#include "Body.h"
+﻿#include <Misc/AIFailureDiagnostics.h>
+#include <Misc/AIBaseGrowth.h>
+#include "Body.h"
 #include <Misc/AIPermanentDefense.h>
 
 #include <algorithm>
@@ -37,7 +39,7 @@ namespace DualBuildingTemp
 	{
 		auto location=coords;
 		if(IsHostedUpgradeType(pType)) {
-			auto* host=FindUpgradeHost(pHouse,pType);if(!host)return false;
+			auto* host=FindUpgradeHost(pHouse,pType);if(!host)return AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::Host,coords);
 			location=host->GetMapCoords();
 		}
 		// Sentinel placement (-1,-1) reaches KickOutUnit. Its native 444F3F
@@ -46,7 +48,7 @@ namespace DualBuildingTemp
 		// as the separate naval queue preserves its unrelated native unit slot.
 		const int mainBuilding = pHouse->ProducingBuildingTypeIndex;
 		const bool placed = reinterpret_cast<bool(__thiscall*)(HouseClass*, AbstractType, int, bool, const CellStruct*)>(0x4FB0E0)
-			(pHouse, AbstractType::Building, pType->ArrayIndex, pType->Naval, &location);
+			(pHouse, AbstractType::BuildingType, pType->ArrayIndex, pType->Naval, &location);
 		pHouse->ProducingBuildingTypeIndex = mainBuilding;
 		return placed;
 	}
@@ -266,14 +268,15 @@ void HouseExt::UpdateAIDefenseProduction()
 
 		auto const pType = BuildingTypeClass::Array.GetItem(defIdx);
 		auto const pFactory = this->AIDefenseFactory;
+		// The first successful placement only starts Kaleidoscope construction.
+		// Its completion transaction owns payment and eventual queue teardown.
+		if (pFactory->Owner==pThis && ConstructionInterop::FactoryState(pFactory)==2) { AIPermanentDefense::Trace(pThis,pType,"core-delivery-active");return; }
 		if (pFactory->Owner != pThis || !pFactory->Object || pFactory->Object->GetType() != pType)
 		{
 			this->ClearAIDefenseFactory();
 			return;
 		}
-		// The first successful placement only starts Kaleidoscope construction.
-		// Its completion transaction owns payment and eventual queue teardown.
-		if (ConstructionInterop::FactoryState(pFactory)==2) { AIPermanentDefense::Trace(pThis,pType,"core-delivery-active");return; }
+
 
 		// Match native factory startup and BuildingExt::UpdateFactoryQueues.
 		// A disabled/unpowered yard suspends progress without losing paid work.
@@ -295,9 +298,12 @@ void HouseExt::UpdateAIDefenseProduction()
 
 		if (Unsorted::CurrentFrame < this->AIDefenseNextPlaceFrame)
 			return;
+		const unsigned product = pFactory->Object->UniqueID;
+		AIFailureDiagnostics::Placement diagnostic(pThis, pType, product, this->AIDefenseNodeCoords);
 		if (AIConstructionPlanner::Manages(pThis,pType)
 			&& AIMapAdaptation::PaidPlacementExpired(pThis,pFactory->Object->UniqueID,true))
 		{
+			diagnostic.Finish("paid-timeout");
 			AIMapAdaptation::DeferPaid(pThis,defIdx);
 			AIConstructionPlanner::Defer(pThis,defIdx,"defense-paid-placement-timeout",this->AIDefenseNodeCoords);
 			this->ClearAIDefenseFactory();
@@ -307,9 +313,12 @@ void HouseExt::UpdateAIDefenseProduction()
 		// 基地计划的节点坐标可能落在可视边界之外：在该位置放置的建筑会成为
 		// 不可见、不可选中、无法被攻击的"幽灵建筑"，使战败计数永远无法归零。
 		// (-1,-1) 是原版重建任务哨兵，由 UnitFromFactory 从工厂出口找位，不受影响。
-		if (this->AIDefenseNodeCoords.X != -1 && this->AIDefenseNodeCoords.Y != -1
+		const bool managed = AIConstructionPlanner::Manages(pThis,pType);
+		if (!managed && this->AIDefenseNodeCoords.X != -1 && this->AIDefenseNodeCoords.Y != -1
 			&& !MapClass::Instance.IsWithinUsableArea(this->AIDefenseNodeCoords, false))
 		{
+			AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::Outside, this->AIDefenseNodeCoords);
+			diagnostic.Finish("outside-map");
 			this->AIDefenseAbandonedNodes.push_back(this->AIDefenseNodeCoords);
 			this->ClearAIDefenseFactory();
 			return;
@@ -318,23 +327,55 @@ void HouseExt::UpdateAIDefenseProduction()
 		this->AIDefenseNextPlaceFrame = Unsorted::CurrentFrame + DualBuildingTemp::PlaceRetryInterval;
 		// Native placement can delete the factory, including through Phobos hooks.
 		// OnDetach clears our pointer; do not dereference pFactory after this call.
-		if (DualBuildingTemp::PlaceDefense(pThis, pType, this->AIDefenseNodeCoords))
+		const auto planned = this->AIDefenseNodeCoords;
+		auto site = planned;
+		const bool invalidSite = planned==CellStruct::Empty || !MapClass::Instance.IsWithinUsableArea(planned,false);
+        const bool relocate = managed && (invalidSite || this->AIDefensePlaceAttempts>0);
+        bool hasSite = true;
+        if (relocate)
+        {
+            const int pass=this->AIDefensePlaceAttempts+int(invalidSite);
+            if(pass<DualBuildingTemp::MaxPlaceAttempts)
+                hasSite=AIConstructionPlanner::RelocateDefense(pThis,pType,planned,pass,site);
+            else
+            {
+                const auto result=AIConstructionPlanner::FindSite(pThis,pType,site);
+                if(result==AIConstructionPlanner::SiteResult::Pending)return;
+                hasSite=result==AIConstructionPlanner::SiteResult::Found;
+            }
+        }
+        const int attempt=this->AIDefensePlaceAttempts;
+        const bool placed=hasSite && DualBuildingTemp::PlaceDefense(pThis,pType,site);
+        if(hasSite && !placed)AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::Native,site);
+        AIPermanentDefense::Placement(pThis,pType,product,planned,hasSite?site:CellStruct::Empty,attempt,placed);
+        if (placed)
 		{
-            AIPermanentDefense::Trace(pThis,pType,"placement-accepted");
-			this->MarkAIDefenseNodePlaced();
+			diagnostic.Finish("placed");
+			AIPermanentDefense::Trace(pThis,pType,relocate ? "placement-relocated" : "placement-accepted");
+			for (auto& node : pThis->Base.BaseNodes)
+			{
+				if (node.BuildingTypeIndex != defIdx || node.MapCoords != planned)continue;
+				node.MapCoords=site;
+				node.Placed=true;
+				node.Attempts=0;
+				break;
+			}
+			if (relocate)AIBaseGrowth::RecordSite(pThis,pType,site);
 			if (this->AIDefenseFactory && ConstructionInterop::FactoryState(this->AIDefenseFactory))return;
 			this->ClearAIDefenseFactory();
 		}
 		else if(AIConstructionPlanner::Manages(pThis,pType) && AIConstructionPlanner::Deferred(pThis,defIdx))
 		{
+			diagnostic.Finish("deferred");
 			this->ClearAIDefenseFactory();
 		}
-		else if(AIConstructionPlanner::Searching(pThis,defIdx))
+		else if(!relocate && planned.X<=0 && AIConstructionPlanner::Searching(pThis,defIdx))
 		{
 			// Search is resumable, not a failed placement attempt.
 		}
-		else if (++this->AIDefensePlaceAttempts >= DualBuildingTemp::MaxPlaceAttempts)
+		else if (++this->AIDefensePlaceAttempts >= DualBuildingTemp::MaxPlaceAttempts + int(managed))
 		{
+            diagnostic.Finish("retries-exhausted");
             AIPermanentDefense::Trace(pThis,pType,"placement-retries-exhausted");
 			if(AIConstructionPlanner::Manages(pThis,pType))
 				AIConstructionPlanner::Defer(pThis,defIdx,"defense-demand-deferred",this->AIDefenseNodeCoords);
@@ -369,7 +410,8 @@ bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
 
 	// 同 UpdateAIDefenseProduction：越界节点会导致幽灵建筑，直接废弃。
 	// (-1,-1) 是原版重建任务哨兵，由 UnitFromFactory 从工厂出口找位，不受影响。
-	if (node.MapCoords.X != -1 && node.MapCoords.Y != -1
+	if (!AIConstructionPlanner::Manages(pThis,BuildingTypeClass::Array[node.BuildingTypeIndex])
+		&& node.MapCoords.X != -1 && node.MapCoords.Y != -1
 		&& !MapClass::Instance.IsWithinUsableArea(node.MapCoords, false))
 	{
 		this->AIDefenseAbandonedNodes.push_back(node.MapCoords);
@@ -444,30 +486,6 @@ void HouseExt::OnDetach(FactoryClass* pTarget, bool removed)
 {
 	if (removed && this->AIDefenseFactory == pTarget)
 		this->AIDefenseFactory = nullptr;
-}
-
-void HouseExt::MarkAIDefenseNodePlaced()
-{
-	auto const pThis = this->OwnerObject();
-	const int defIdx = this->ProducingDefenseBuildingTypeIndex;
-
-	if (defIdx == -1)
-		return;
-
-	auto& nodes = pThis->Base.BaseNodes;
-
-	for (int i = 0; i < nodes.Count; ++i)
-	{
-		auto& node = nodes.Items[i];
-
-		if (node.BuildingTypeIndex == defIdx
-			&& node.MapCoords == this->AIDefenseNodeCoords)
-		{
-			node.Placed = true;
-			node.Attempts = 0;
-			break;
-		}
-	}
 }
 
 // AI_Building（0x4FE3E0）中的待建节点挑选调用（lea ecx,[ebp+0x5700]; push -1;

@@ -145,6 +145,7 @@
     <ClCompile Include="src\Misc\AIConstructionPlanner.cpp" />
     <ClCompile Include="src\Misc\AITriggerConditions.cpp" />
     <ClCompile Include="src\Misc\AIRetarget.cpp" />
+    <ClCompile Include="src\Misc\AIStrategy.cpp" />
     <ClCompile Include="src\Misc\AITriggerScheduler.cpp" />
     <ClCompile Include="src\Misc\AIGarrisonDefense.cpp" />
     <ClCompile Include="src\Misc\AIMapAdaptation.cpp" />
@@ -154,6 +155,7 @@
     <ClCompile Include="src\Misc\AITaskArbiter.cpp" />
     <ClCompile Include="src\Misc\AICombatSupport.cpp" />
     <ClCompile Include="src\Misc\AIPermanentDefense.cpp" />
+    <ClCompile Include="src\Misc\AIFailureDiagnostics.cpp" />
     <ClCompile Include="src\Misc\AICombatDeploy.cpp" />
     <ClCompile Include="src\Misc\AITaskRegistry.cpp" />
     <ClCompile Include="src\Misc\AITaskObserver.cpp" />
@@ -654,6 +656,7 @@
     <ClInclude Include="src\Misc\SightEdges.h" />
     <ClInclude Include="src\Misc\AITriggerConditions.h" />
     <ClInclude Include="src\Misc\AIRetarget.h" />
+    <ClInclude Include="src\Misc\AIStrategy.h" />
     <ClInclude Include="src\Misc\AITriggerScheduler.h" />
     <ClInclude Include="src\Misc\AIGarrisonDefense.h" />
     <ClInclude Include="src\Misc\AIMapAdaptation.h" />
@@ -663,6 +666,7 @@
     <ClInclude Include="src\Misc\AITaskArbiter.h" />
     <ClInclude Include="src\Misc\AICombatSupport.h" />
     <ClInclude Include="src\Misc\AIPermanentDefense.h" />
+    <ClInclude Include="src\Misc\AIFailureDiagnostics.h" />
     <ClInclude Include="src\Misc\AICombatDeploy.h" />
     <ClInclude Include="src\Misc\AITaskRegistry.h" />
     <ClInclude Include="src\Misc\AITaskObserver.h" />

@@ -27,7 +27,7 @@
  * (MOEx 原版落盘自家 ini, 这里随 Weather_LoadConfig 装载)。
  * 纯渲染: 只读相机与调色板, 只写渲染面。联机安全。
  *
- * 画在哪: AfterMap 钩 (0x4F451B, 三趟地图画完、UI 之前) 调 Weather_Draw, 面与
+ * 画在哪: 战术前景解锁后、计时器绘制前 (0x6D4947) 调 Weather_Draw, 面与
  * 矩形取自 DSurface::Composite + DSurface::ViewBounds (与 MOEx 的未缩放视口获取
  * 同语义, 即"本帧未缩放视口原图")。天气画进原图, 后面的缩放呈现与截图才都带着它。
  */
@@ -3375,58 +3375,40 @@ int Weather_Draw(void)
 	return drew;
 }
 
-/* ---------------- AfterMap 钩 (MOEx AfterMapC 语义) ----------------
- * 0x4F450F(6B): GScreenClass::DrawOnTop 内 "GpuBeginObjects 之后、ZoomPresent
- * Hole 之前" 的空档, 原指令 8B 0D 24 73 88 00 (mov ecx,[0x887324]), 绝对间接
- * 取, 重放安全。Kaleidoscope 的呈现复制 (FinishTacticalPresent: Composite ->
- * 呈现画布) 在 0x4F451A 的 ZoomPresentHole 钩内执行, 我们必须赶在它之前把
- * 雨雪写进 Composite —— 否则写进的是"已复制完的帧", 永不上屏 (实测症状:
- * 按 Win 切出窗口/失焦重绘时才看得到雨雪)。两条路径 (ZoomDeferUI 的相机
- * 绑定路径与非绑定路径) 都汇聚到 0x4F4505, 0x4F450F 每帧必经。
- *
- * 钩点选址史 (每次迁移都有实证, 见 snapshots):
- * 1) MOEx 原点 0x4F451B(5B) —— EC 包 Kaleidoscope 的 ZoomPresentHole 钩在
- *    0x4F451A(6B), 区间重叠, 两桩互相破坏, 开局第一帧渲染跳飞崩溃;
- * 2) 0x4F4520(4B) —— Syringe 装钩固定写 5B jmp, 长度不足踩掉 0x4F4524 的
- *    指令首字节, 返回 Continue 落进去读 0xFFFFFFED 崩溃 (钩长必须 >= 5);
- * 3) 0x4F4547(6B) —— 与 Kaleidoscope 的 SidebarOverlay_SkipUnavailableFrame
- *    同地址同长度, Syringe 同地址链被它的无条件返回 (恒跳 0x4F459D, 见
- *    Telescope integration/render-recovery/gate-test.cpp 断言) 短路,
- *    我们的钩子永远轮不到执行 —— 天气静默无效;
- * 4) 0x55D8F7 —— Kaleidoscope 接管了 0x4F4480-0x4F45A8 整个 DrawOnTop 与
- *    TacticalClass::Render 内部 (0x4F43DC/0x4F44AF/0x4F44BB/0x4F44CB/0x4F44F9/
- *    0x4F451A/0x4F4547/0x4F4573/0x4F4589/0x6D3FCF), 该函数内已无任何可用的
- *    常态路径点; 改挂 FrameStep 里 DrawOnTop 返回点, 在其占用表之外。
- *    但这是呈现复制之后的时机: Kaleidoscope 的 FinishTacticalPresent 在
- *    DrawOnTop 内部就把 Composite 缩放复制进呈现画布, 我们在返回点画进的
- *    雨雪永远赶不上本帧呈现 (2026-11-20 实测: 粒子每帧画 1669 颗却不上屏,
- *    失焦重绘时才显现);
- * 5) 0x4F450F —— 现址。占位在 Kaleidoscope 的 GpuBeginObjects(0x4F4505) 与
- *    ZoomPresentHole(0x4F451A) 之间, E8 call(0x4F4515, rel32 不可重放) 之前;
- *    每帧必经、无同地址冲突、重放安全。GPU 路径 (DeferTacticalScale) 与 CPU
- *    路径 (StretchAreaAverage/StretchNearest) 的复制都在它之后读 Composite。
- * 已知偏差: 天气画在 DrawOnTop 之后, 会覆盖战术区内的 UI 覆盖层 (左下角消息
- * 列表、告示文字) 少量像素; 侧栏与对话框在 ViewBounds 之外不受影响。暂停在
- * 对话框消息循环时天气静止一拍, 无碍。
- * SaveShot 复用该钩点定时刷新战场截图。 */
+// One main viewport submission, consumed after the native foreground unlock.
+static DSurface* PendingWeatherSurface = nullptr;
 
 DEFINE_HOOK(0x4F450F, Weather_AfterMap, 0x6)
 {
-	/* 场景守卫: 退出/主菜单/收尾阶段 ScenarioStarted 复位, 此时不画天气
-	 * 也不碰类型表 (AnimTypeClass 等可能正在被清理)。 */
+	// GScreen has already pushed Render(surface, redraw, mode=2).
+	PendingWeatherSurface = nullptr;
 	if (!Unsorted::ScenarioStarted)
 		return 0;
 
-	/* 0) 定时刷新战场截图缓存。 */
 	SaveShot_Tick();
+	PendingWeatherSurface = R->Stack<DSurface*>(0);
+	return 0;
+}
 
-	/* 2) 复刻 Phobos 的跳帧判断 (Hooks.UI.cpp GScreenClass_DrawOnTop_Start):
+// EBX is the surface just unlocked; the third Render argument is still on
+// the stack. A profiler can wrap Render and change its return address while
+// forwarding these same arguments. Keep weather ahead of timers and zoom.
+DEFINE_HOOK(0x6D4947, TacticalClass_Render_WeatherAfterForeground, 0x9)
+{
+	if (!PendingWeatherSurface || R->EBX<DSurface*>() != PendingWeatherSurface
+		|| R->Stack<int>(0x110) != 2)
+		return 0;
+	PendingWeatherSurface = nullptr;
+	if (!Unsorted::ScenarioStarted)
+		return 0;
+
+	/* 复刻 Phobos 的跳帧判断 (Hooks.UI.cpp GScreenClass_DrawOnTop_Start):
 	 * 低帧率跳帧的这一拍不画天气, 省下最贵的一笔。 */
 	auto skip = Phobos::Config::SkipFrameDelay
 		&& FPSCounter::CurrentFrameRate < (size_t)RulesClass::Instance->DetailMinFrameRateNormal
 		&& !(Unsorted::CurrentFrame % Phobos::Config::SkipFrameDelay);
 
-	/* 3) 天气绘制 (全关时 Weather_Draw 内部自行早退)。 */
+	/* 天气绘制 (全关时 Weather_Draw 内部自行早退)。 */
 	if (!skip)
 		Weather_Draw();
 

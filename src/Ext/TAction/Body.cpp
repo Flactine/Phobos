@@ -1,4 +1,5 @@
 ﻿#include "Body.h"
+#include <Interop/CampaignCinematic.h>
 
 #include <ScenarioClass.h>
 #include <TriggerTypeClass.h>
@@ -39,6 +40,10 @@ bool TActionExt::Execute(TActionClass* pThis, HouseClass* pHouse, ObjectClass* p
 	// Vanilla
 	switch (pThis->ActionKind)
 	{
+	case TriggerAction::TextTrigger:
+		if (CampaignCinematicInterop::ShowSubtitle(pThis->Text))
+			return true;
+		break;
 	case TriggerAction::PlaySoundEffectRandom:
 		return TActionExt::PlayAudioAtRandomWP(pThis, pHouse, pObject, pTrigger, location);
 	default:

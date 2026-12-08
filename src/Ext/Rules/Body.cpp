@@ -1,3 +1,4 @@
+#include <Misc/AIStrategy.h>
 #include <Misc/AICombatDeploy.h>
 #include <Misc/AIPermanentDefense.h>
 #include <Misc/AICombatSupport.h>
@@ -127,6 +128,7 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 	AITaskRegistry::LoadRules(pINI);
 	AITaskArbiter::LoadRules(pINI);
 	AICombatSupport::LoadRules(pINI);
+	AIStrategy::LoadRules(pINI);
 	AICombatDeploy::LoadRules(pINI);
 	AIPermanentDefense::LoadRules(pINI);
 	AITaskObserver::LoadRules(pINI);

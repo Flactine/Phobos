@@ -1,4 +1,5 @@
-﻿#include <Misc/AICombatSupport.h>
+﻿#include <Misc/AIStrategy.h>
+#include <Misc/AICombatSupport.h>
 #include <Misc/AIReactiveDefense.h>
 #include <Ext/Building/Body.h>
 #include <Ext/House/Body.h>
@@ -45,6 +46,7 @@ DEFINE_HOOK(0x701900, TechnoClass_ReceiveDamage_Shield, 0x6)
 	AIGarrisonDefense::ObserveDamage(pThis, pAttacker, damage);
 	AIReactiveDefense::ObserveDamage(pThis,pAttacker,damage);
 	AICombatSupport::ObserveDamage(pThis, pAttacker, damage);
+	AIStrategy::Damage(pThis,pAttacker,damage);
 
 	// Apply warhead effects
 	if (damage && !pWHExt->ApplyPerTargetEffectsOnDetonate.Get(RulesExt::Global()->ApplyPerTargetEffectsOnDetonate))

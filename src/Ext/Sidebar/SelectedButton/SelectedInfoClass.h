@@ -5,6 +5,7 @@
 
 #include <Ext/Techno/Body.h>
 #include <Ext/Sidebar/Body.h>
+#include <Utilities/Constructs.h>
 
 enum class TechnoStatus : int
 {
@@ -49,6 +50,14 @@ class SelectedInfoClass
 {
 public:
 	static SelectedInfoClass Instance;
+
+	static constexpr int MainWidth = 203;
+	static constexpr int MainHeight = 79;
+	static constexpr int CompactFooterWidth = 253;
+	static constexpr int FooterHeight = 21;
+	static constexpr int MultiControlsWidth = 36;
+	static constexpr int CameoWidth = 60;
+	static constexpr int CameoHeight = 48;
 
 	static constexpr const wchar_t* Status[35] =
 	{
@@ -97,6 +106,12 @@ public:
 	bool ScrollLeft();
 	bool ScrollRight();
 
+	BSurface* PanelSkin { nullptr };
+	UniqueGamePtr<BSurface> CompactFooterSkin;
+	UniqueGamePtr<BSurface> MultiFooterSkin;
+	BSurface* IdleEmblem { nullptr };
+	int ExtraWidth { 0 };
+
 	SelectedColumnClass* MainColumn { nullptr };
 
 	SelectedButtonClass* PushButton { nullptr };
@@ -125,4 +140,5 @@ public:
 	bool SingleSelect { true };
 	bool ObtainSelect { false };
 	bool IsHovering { false };
+	bool ObserverFooterOnly { false };
 };

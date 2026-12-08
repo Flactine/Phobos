@@ -1,3 +1,4 @@
+#include <Misc/AIStrategy.h>
 #include "AIRetarget.h"
 #include "AICombatSupport.h"
 #include <AircraftClass.h>
@@ -589,6 +590,7 @@ namespace
 
 bool AIRetarget::Update(TeamClass* team)
 {
+	AIStrategy::ReviewTeam(team);
     auto const ext = TeamExt::Fetch(team);
     if (AICombatSupport::UpdateTeam(team))
     {
@@ -654,8 +656,14 @@ bool AIRetarget::Update(TeamClass* team)
     return ext->RetargetPaused;
 }
 
+double AIRetarget::DamagePerFrame(TechnoClass* firer, TechnoClass* target)
+{
+    return Profile(firer,target).DPS;
+}
+
 bool AIRetarget::AllowOrders(TeamClass* team, FootClass* member)
 {
+	if (AIStrategy::Detouring(member)) return false;
     const auto ext = TeamExt::Fetch(team);
     if (!ext->RetargetDispatch || member->Target == team->Focus) return true;
     // Let native regrouping bring late members into the attack before touching

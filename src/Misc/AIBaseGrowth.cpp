@@ -1,5 +1,6 @@
 #include <Ext/TerrainType/Body.h>
 #include "AIBaseGrowth.h"
+#include "AIStrategy.h"
 #include "AITaskObserver.h"
 #include "AITaskRegistry.h"
 #include "AITaskArbiter.h"
@@ -47,6 +48,7 @@ struct Timer {
     ~Timer(){if(Start.QuadPart){LARGE_INTEGER end;QueryPerformanceCounter(&end);const auto elapsed=static_cast<unsigned long long>(end.QuadPart-Start.QuadPart);WorkTicks+=elapsed;PeakTicks=std::max(PeakTicks,elapsed);}}
 };
 std::map<std::string,std::vector<int>> Counts,Extras;
+std::vector<std::string> Fortifications;
 struct LocalPlan {
     BuildingClass* Yard=nullptr;BuildingTypeClass* Type=nullptr;CellStruct At=CellStruct::Empty;bool Extra=false,Offered=false;
     bool Load(PhobosStreamReader& s,bool){return s.Process(Yard,true).Process(Type,true).Process(At).Process(Extra).Process(Offered).Success();}
@@ -64,6 +66,8 @@ struct State
     BuildingTypeClass *Yard=nullptr,*Power=nullptr,*Refinery=nullptr,*Work=nullptr;
     UnitClass* Unit=nullptr;
     BuildingClass *Producer=nullptr,*Deployed=nullptr;
+    BuildingClass* ForwardYard=nullptr;
+    std::vector<FootClass*> Guards;
     std::vector<BuildingClass*> Anchors;
     std::vector<Bootstrap> NewBases;
     std::vector<LocalPlan> LocalPlans;
@@ -72,6 +76,7 @@ struct State
     CellStruct PowerAt=CellStruct::Empty,RefineryAt=CellStruct::Empty,WorkAt=CellStruct::Empty;
     int Phase=0,Next=0,Review=0,GoalReview=0,FactoryProgress=-1,Cursor=0,Radius=0,Ring=0,Pass=0,Stage=0,Offset=0,Started=0,Progress=0,Distance=INT_MAX;
     bool Ore=false,MoveIssued=false,Spare=false;
+    CellStruct ForwardCenter=CellStruct::Empty;
     int LocalReview=0;
     AITaskRegistry::ID Task=0;
     template<class S> bool Serialize(S& s,bool pointers) {
@@ -79,7 +84,7 @@ struct State
           .Process(Refinery,pointers).Process(Work,pointers).Process(Unit,pointers).Process(Producer,pointers).Process(Deployed,pointers)
           .Process(Anchors,pointers).Process(NewBases,pointers).Process(LocalPlans,pointers).Process(Blocked).Process(Source).Process(At).Process(Move).Process(PowerAt).Process(RefineryAt).Process(WorkAt)
           .Process(Phase).Process(Next).Process(Review).Process(GoalReview).Process(FactoryProgress).Process(Cursor).Process(Radius).Process(Ring).Process(Pass).Process(Stage).Process(Offset)
-          .Process(Started).Process(Progress).Process(Distance).Process(Ore).Process(MoveIssued).Process(Spare).Process(LocalReview).Process(Task).Success();
+          .Process(Started).Process(Progress).Process(Distance).Process(Ore).Process(MoveIssued).Process(Spare).Process(ForwardCenter).Process(ForwardYard,pointers).Process(Guards,pointers).Process(LocalReview).Process(Task).Success();
     }
     bool Load(PhobosStreamReader& s,bool) {return Serialize(s,true);}
     bool Save(PhobosStreamWriter& s) const {return const_cast<State*>(this)->Serialize(s,false);}
@@ -132,7 +137,7 @@ int TargetCount(HouseClass* h,BuildingTypeClass* type) {
     return int(std::min<long long>(INT_MAX,static_cast<long long>(normal)+additional));
 }
 bool Allowed(HouseClass* h,BuildingTypeClass* t) {
-    return t && t->AIBuildThis && t->TechLevel>=0 && t->TechLevel<=h->TechLevel
+    return t && (t->AIBuildThis || (t->BuildCat==BuildCat::Combat && (AIStrategy::CaptureBases(h) || AIStrategy::ForwardBases(h)) && std::find(Fortifications.begin(),Fortifications.end(),t->ID)!=Fortifications.end())) && t->TechLevel>=0 && t->TechLevel<=h->TechLevel
       && AITechRoutes::Allows(h,t) && !PlaceBuildingIdentity::IsHiddenAIForm(t,h)
       && h->CanExpectToBuild(t,h->Type->FindParentCountryIndex())
       && h->CanBuild(t,false,true)==CanBuildResult::Buildable && AIConstructionPlanner::PrerequisitesReady(h,t);
@@ -313,6 +318,19 @@ bool Prepare(State& s,UnitClass* spare=nullptr) {
     }
     return false;
 }
+bool ByTrafficLane(const State& s) {
+    // Sample around the footprint so the yard overlooks the lane and leaves the lane free.
+    static constexpr CellStruct offsets[]={{-4,0},{4,0},{0,-4},{0,4},{-3,-3},{3,3},{3,-3},{-3,3}};
+    int blocked=0;
+    for(auto offset:offsets) {
+        const CellStruct at{short(s.At.X+offset.X),short(s.At.Y+offset.Y)};
+        auto* c=MapClass::Instance.TryGetCellAt(at);
+        if(!c || !MapClass::Instance.IsWithinUsableArea(at,false))continue;
+        if(c->ContainsBridge() || c->LandType==LandType::Road || c->LandType==LandType::Railroad || c->TubeIndex>=0)return true;
+        if(!c->IsClearToMove(s.Type->SpeedType,true,true,-1,s.Type->MovementZone,-1,c->ContainsBridge()))++blocked;
+    }
+    return blocked>=2 && blocked<=6;
+}
 void FindExpansion(State& s,int& budget,int& cheap) {
     while(budget>0 && cheap-->0 && s.Phase==1) {
         ++Slots;
@@ -320,12 +338,19 @@ void FindExpansion(State& s,int& budget,int& cheap) {
             const int r=s.Radius,side=r?s.Ring/(2*r):0,k=r?s.Ring%(2*r):0;
             const int x=!r?0:side==0?-r+k:side==1?r:side==2?r-k:-r;
             const int y=!r?0:side==0?-r:side==1?-r+k:side==2?r:r-k;
-            s.At={short(s.Source.X+x*4+s.Pass%4),short(s.Source.Y+y*4+s.Pass/4)};
+            const bool forward=s.ForwardCenter!=CellStruct::Empty;
+            const auto origin=forward?s.ForwardCenter:s.Source;
+            if(forward && s.Radius>5){ResetJob(s,"no-forward-lane");return;}
+            s.At={short(origin.X+x*4+s.Pass%4),short(origin.Y+y*4+s.Pass/4)};
             if(++s.Ring>=(r?8*r:1)){s.Ring=0;if(++s.Radius>128){s.Radius=0;if(++s.Pass==16){ResetJob(s,"no-verified-site");return;}}}
             ++s.Cursor;
             auto* c=MapClass::Instance.TryGetCellAt(s.At);
             if(!c || c->MapCoords!=s.At || !MapClass::Instance.IsWithinUsableArea(s.At,false))continue;
-            if(s.Spare) {
+            if(forward) {
+                --budget;
+                if(Distance(s.At,s.Source)<16*16 || !ByTrafficLane(s))continue;
+            }
+            if(s.Spare || forward) {
                 bool close=false;for(auto* b:s.Owner->ConYards)if(Alive(b) && Distance(b->GetMapCoords(),s.At)<144){close=true;break;}
                 if(close)continue;
             }
@@ -349,13 +374,13 @@ void FindExpansion(State& s,int& budget,int& cheap) {
                 // use it directly instead of buying a redundant MCV.
                 using Proximity=bool(__thiscall*)(HouseClass*,BuildingTypeClass*,CellStruct*);
                 auto work=s.WorkAt;
-                if(!s.Spare && reinterpret_cast<Proximity>(0x50B760)(s.Owner,s.Work,&work)) {
+                if(s.ForwardCenter==CellStruct::Empty && !s.Spare && reinterpret_cast<Proximity>(0x50B760)(s.Owner,s.Work,&work)) {
                     Offer(s,s.Work,work);AIBaseGrowth::SiteRecovered(s.Owner,s.Work);ResetJob(s,"remote-owned-range-recovered");return;
                 }
                 s.Ore=NearbyOre(s.RefineryAt);
                 // Prefer verified ore sites early; after a bounded number of
                 // candidates, usable construction space is still worth taking.
-                if(!s.Ore && s.Cursor<512){s.Stage=0;continue;}
+                if(s.ForwardCenter==CellStruct::Empty && !s.Ore && s.Cursor<512){s.Stage=0;continue;}
                 s.Phase=2;s.Progress=Now();Trace("expansion-site-verified",s,s.Ore?"ore-and-workspace":"workspace");return;
             }
         }
@@ -433,9 +458,15 @@ void ReviewLocal(State& s) {
           && (t->AntiAirValue>0 || t->AntiArmorValue>0 || t->AntiInfantryValue>0) && t->GetActualCost(s.Owner)<cost) {
             defense=t;cost=t->GetActualCost(s.Owner);
         }
+        if(yard==s.ForwardYard && AIStrategy::ForwardBases(s.Owner))
+            for(const auto& id:Fortifications) {
+                auto* t=BuildingTypeClass::Find(id.c_str());
+                if(Allowed(s.Owner,t)){defense=t;break;}
+            }
         if(defense && !NearbyOwned(s.Owner,defense,yard->GetMapCoords()))QueueLocal(s,yard,defense,true);
         auto* work=entry.Work;
         if(work && (Role(work)<0 || Materialized(s.Owner,work)<TargetCount(s.Owner,work)))QueueLocal(s,yard,work);
+        else if(work && yard==s.ForwardYard && AIStrategy::ForwardBases(s.Owner) && !NearbyOwned(s.Owner,work,yard->GetMapCoords()))QueueLocal(s,yard,work,true);
         if(!work) {
             const auto inventory=Inventory(s.Owner);
             for(int role=0;role<5 && !work;++role)for(auto* t:BuildingTypeClass::Array)
@@ -487,12 +518,73 @@ UnitClass* IdleSpare(HouseClass* h) {
 }
 }
 
+BuildingClass* AIBaseGrowth::ForwardYard(HouseClass* h) {
+    const auto it=States.find(h->ArrayIndex);
+    if(it==States.end())return nullptr;
+    auto* yard=it->second.ForwardYard;
+    return Usable(yard) && yard->Owner==h ? yard : nullptr;
+}
+void AIBaseGrowth::GuardForwardYard(FootClass* unit) {
+    auto* h=unit->Owner;
+    auto* yard=ForwardYard(h);
+    if(!yard || unit->Team || unit->Transporter || unit->Target || unit->Destination || unit->IsInAir()
+        || unit->Deactivated || unit->BunkerLinkedItem || !unit->IsArmed() || unit->GetTechnoType()->ResourceGatherer
+        || unit->GetTechnoType()->Naval || unit->IsEngineer() || unit->Passengers.NumPassengers
+        || (unit->CurrentMission!=Mission::Guard && unit->CurrentMission!=Mission::Area_Guard)
+        || AITaskRegistry::UnitHeld(unit))return;
+    auto& guards=States[h->ArrayIndex].Guards;
+    std::erase_if(guards,[&](auto* g){return !Alive(g) || g->Owner!=h || g->Team || g->Transporter;});
+    const bool assigned=std::find(guards.begin(),guards.end(),unit)!=guards.end();
+    if(!assigned && guards.size()>=4)return;
+    if(auto* vehicle=abstract_cast<UnitClass*,true>(unit);vehicle && (vehicle->Type->DeploysInto || vehicle->Type->Harvester))return;
+    if(Distance(unit->GetMapCoords(),yard->GetMapCoords())<=36) {
+        if(!assigned)guards.push_back(unit);
+        if(unit->CurrentMission!=Mission::Area_Guard)unit->QueueMission(Mission::Area_Guard,true);
+        return;
+    }
+    auto* t=unit->GetTechnoType();
+    const auto sourceZone=MapClass::Instance.GetMovementZoneType(unit->GetMapCoords(),t->MovementZone,unit->OnBridge);
+    auto at=yard->GetMapCoords();
+    for(int i=0;i<8;++i) {
+        const auto d=(unsigned(unit->UniqueID)+i)%8;
+        static constexpr int dx[]={-1,0,1,1,1,0,-1,-1},dy[]={-1,-1,-1,0,1,1,1,0};
+        CellStruct cell{short(at.X+dx[d]*4),short(at.Y+dy[d]*4)};
+        auto* c=MapClass::Instance.TryGetCellAt(cell);
+        if(!c || sourceZone<=0 || MapClass::Instance.GetMovementZoneType(cell,t->MovementZone,c->ContainsBridge())!=sourceZone
+            || !c->IsClearToMove(t->SpeedType,true,true,-1,t->MovementZone,-1,c->ContainsBridge()))continue;
+        if(!assigned)guards.push_back(unit);
+        unit->SetDestination(c,true);unit->QueueMission(Mission::Move,true);break;
+    }
+}
+bool AIBaseGrowth::IsCaptureAnchor(BuildingClass* building) {
+    if(!AIStrategy::CaptureBases(building->Owner))return false;
+    const auto it=States.find(building->Owner->ArrayIndex);
+    return it!=States.end() && std::find(it->second.Anchors.begin(),it->second.Anchors.end(),building)!=it->second.Anchors.end();
+}
+void AIBaseGrowth::OnForwardCapture(HouseClass* h, BuildingClass* building) {
+    if(!AIStrategy::CaptureBases(h) || !Active(h) || !building || h->EnemyHouseIndex<0 || h->EnemyHouseIndex>=HouseClass::Array.Count)return;
+    auto* enemy=HouseClass::Array[h->EnemyHouseIndex];
+    if(enemy->Defeated || h->IsAlliedWith(enemy) || Distance(building->GetMapCoords(),enemy->GetBaseCenter())>32*32)return;
+    Restore();
+    auto& state=States[h->ArrayIndex];state.Owner=h;
+    for(const auto& id:Fortifications) {
+        auto* type=BuildingTypeClass::Find(id.c_str());
+        if(!type || !Allowed(h,type) || NearbyOwned(h,type,building->GetMapCoords()))continue;
+        if(std::find(state.Anchors.begin(),state.Anchors.end(),building)==state.Anchors.end())state.Anchors.push_back(building);
+        QueueLocal(state,building,type,true);
+        break;
+    }
+}
 void AIBaseGrowth::LoadRules(CCINIClass* ini) {
     INI_EX ex(ini);
     Expand=ini->ReadBool("AI","AI.BuildingPlanner.Expand",Expand);
     Diagnostics=ini->ReadBool("AI","AI.BuildingPlanner.Diagnostics",Diagnostics);
     RetryDelay=std::clamp(ini->ReadInteger("AI","AI.BuildingPlanner.ExpansionRetryDelay",RetryDelay),150,18000);
     StallDelay=std::clamp(ini->ReadInteger("AI","AI.BuildingPlanner.ExpansionStallDelay",StallDelay),150,18000);
+    if(ini->Exists("AI","AI.Strategy.Fortifications")) {
+        ValueableVector<BuildingTypeClass*> types;types.Read(ex,"AI","AI.Strategy.Fortifications");
+        Fortifications.clear();for(auto* t:types)if(t)Fortifications.emplace_back(t->ID);
+    }
     ProbeBudget=std::clamp(ini->ReadInteger("AI","AI.BuildingPlanner.ExpansionBudget",ProbeBudget),1,64);
     for(auto* type:BuildingTypeClass::Array)for(int which=0;which<2;++which) {
         const auto* key=which?"AIExtraCounts":"AIBuildCounts";if(!ini->Exists(type->ID,key))continue;
@@ -557,7 +649,7 @@ void AIBaseGrowth::Tick() {
         std::erase_if(s.Anchors,[&](auto* b){return !Alive(b) || b->Owner!=h;});
         if(s.Phase>0 && s.Phase<=2 && s.Work && s.GoalReview<=Now()) {
             s.GoalReview=Now()+90;
-            if(!AITechRoutes::Allows(h,s.Work) || (!s.Spare && ((Role(s.Work)>=0 && Materialized(h,s.Work)>=TargetCount(h,s.Work))
+            if(!AITechRoutes::Allows(h,s.Work) || (s.ForwardCenter==CellStruct::Empty && !s.Spare && ((Role(s.Work)>=0 && Materialized(h,s.Work)>=TargetCount(h,s.Work))
               || std::find(s.Blocked.begin(),s.Blocked.end(),s.Work->ArrayIndex)==s.Blocked.end())))
                 {ResetJob(s,"demand-satisfied-or-route-blocked");continue;}
         }
@@ -565,10 +657,19 @@ void AIBaseGrowth::Tick() {
         Progress(s);
         if(!Expand || s.Phase || s.Next>Now() || h->ConYards.Count==0)continue;
         auto* spare=IdleSpare(h);
-        s.Work=nullptr;
+        s.Work=nullptr;s.ForwardCenter=CellStruct::Empty;
         for(int index:s.Blocked)if(index>=0 && index<BuildingTypeClass::Array.Count) {
             auto* type=BuildingTypeClass::Array[index];
             if(Allowed(h,type) && (Role(type)<0 || Materialized(h,type)<TargetCount(h,type))){s.Work=type;break;}
+        }
+        if(!s.Work && AIStrategy::ForwardBases(h) && h->ConYards.Count==1 && h->CountResourceDestinations>0
+            && h->Available_Money()>=8000 && h->EnemyHouseIndex>=0 && h->EnemyHouseIndex<HouseClass::Array.Count) {
+            auto* enemy=HouseClass::Array[h->EnemyHouseIndex];
+            const auto home=h->ConYards[0]->GetMapCoords(),goal=enemy->GetBaseCenter();
+            if(!enemy->Defeated && !h->IsAlliedWith(enemy) && goal!=CellStruct::Empty && Distance(home,goal)>=36*36) {
+                s.Work=Basic(h,RulesClass::Instance->BuildBarracks);
+                if(s.Work)s.ForwardCenter={short((home.X+goal.X)/2),short((home.Y+goal.Y)/2)};
+            }
         }
         if(!s.Work && spare)s.Work=Basic(h,RulesClass::Instance->BuildRefinery);
         if(!s.Work){s.Next=Now()+90;continue;}
@@ -634,6 +735,7 @@ bool AIBaseGrowth::OnDeployed(UnitClass* unit,BuildingClass* yard) {
     if(!unit || !Active(unit->Owner) || !Alive(yard) || yard->Owner!=unit->Owner || !yard->Type->ConstructionYard)return false;
     auto& s=States[unit->Owner->ArrayIndex];s.Owner=unit->Owner;
     const bool managed=s.Unit==unit;
+    if(managed && s.ForwardCenter!=CellStruct::Empty){s.ForwardYard=yard;s.Guards.clear();}
     if(!managed && s.Owner->NumConYards<=1)return false; // Original starting-base path.
     ++Deployments;
     if(std::find(s.Anchors.begin(),s.Anchors.end(),yard)==s.Anchors.end()) {
@@ -675,20 +777,20 @@ void AIBaseGrowth::PointerGotInvalid(void* p,bool removed) {
     if(!removed)return;if(Command==p)Command=nullptr;
     Reservations.erase(static_cast<FootClass*>(p));
     SpareObservations.erase(static_cast<FootClass*>(p));
-    for(auto& [id,s]:States){if(s.Owner==p)s.Owner=nullptr;if(s.Unit==p)s.Unit=nullptr;if(s.Producer==p)s.Producer=nullptr;if(s.Deployed==p)s.Deployed=nullptr;std::erase(s.Anchors,static_cast<BuildingClass*>(p));
+    for(auto& [id,s]:States){if(s.Owner==p)s.Owner=nullptr;if(s.Unit==p)s.Unit=nullptr;if(s.Producer==p)s.Producer=nullptr;if(s.Deployed==p)s.Deployed=nullptr;if(s.ForwardYard==p){s.ForwardYard=nullptr;s.Guards.clear();}std::erase(s.Guards,static_cast<FootClass*>(p));std::erase(s.Anchors,static_cast<BuildingClass*>(p));
         for(auto& b:s.NewBases){if(b.Yard==p)b.Yard=nullptr;if(b.Work==p)b.Work=nullptr;}
         for(auto& b:s.LocalPlans){if(b.Yard==p)b.Yard=nullptr;if(b.Type==p)b.Type=nullptr;}
     }
 }
-void AIBaseGrowth::Clear(){States.clear();Loaded.clear();Reservations.clear();SpareObservations.clear();Counts.clear();Extras.clear();Expand=true;Diagnostics=Restoring=false;RetryDelay=StallDelay=900;ProbeBudget=16;Frame=-1;HouseCursor=0;Reports=0;Command=nullptr;SummaryFrame=0;Reviews=Slots=Probes=Added=Requests=Deployments=DeferredJobs=WorkTicks=PeakTicks=0;}
+void AIBaseGrowth::Clear(){States.clear();Loaded.clear();Reservations.clear();SpareObservations.clear();Counts.clear();Extras.clear();Fortifications.clear();Expand=true;Diagnostics=Restoring=false;RetryDelay=StallDelay=900;ProbeBudget=16;Frame=-1;HouseCursor=0;Reports=0;Command=nullptr;SummaryFrame=0;Reviews=Slots=Probes=Added=Requests=Deployments=DeferredJobs=WorkTicks=PeakTicks=0;}
 bool AIBaseGrowth::SaveGlobals(PhobosStreamWriter& s) {
     Restore();std::vector<State> states;for(const auto& [id,value]:States)if(value.Owner)states.push_back(value);
     const std::vector<std::pair<std::string,std::vector<int>>> counts(Counts.begin(),Counts.end()),extras(Extras.begin(),Extras.end());
-    return s.Process(Expand).Process(Diagnostics).Process(RetryDelay).Process(StallDelay).Process(ProbeBudget).Process(counts).Process(extras).Process(states).Success();
+    return s.Process(Expand).Process(Diagnostics).Process(RetryDelay).Process(StallDelay).Process(ProbeBudget).Process(counts).Process(extras).Process(Fortifications).Process(states).Success();
 }
 bool AIBaseGrowth::LoadGlobals(PhobosStreamReader& s) {
     Clear();std::vector<std::pair<std::string,std::vector<int>>> counts,extras;
-    s.Process(Expand).Process(Diagnostics).Process(RetryDelay).Process(StallDelay).Process(ProbeBudget).Process(counts).Process(extras).Process(Loaded,true);
+    s.Process(Expand).Process(Diagnostics).Process(RetryDelay).Process(StallDelay).Process(ProbeBudget).Process(counts).Process(extras).Process(Fortifications).Process(Loaded,true);
     if(!s.Success() || Loaded.size()>65536 || counts.size()>65536 || extras.size()>65536 || ProbeBudget<1 || ProbeBudget>64)return false;
     for(const auto& [id,v]:counts)if(!Counts.emplace(id,v).second)return false;
     for(const auto& [id,v]:extras)if(!Extras.emplace(id,v).second)return false;

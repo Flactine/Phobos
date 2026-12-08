@@ -1,4 +1,6 @@
-﻿#include "Body.h"
+﻿#include <Misc/AIBaseGrowth.h>
+#include <Misc/AIStrategy.h>
+#include "Body.h"
 
 #include <GameOptionsClass.h>
 #include <EventClass.h>
@@ -414,6 +416,7 @@ DEFINE_HOOK(0x449197, BuildingClass_SetOwningHouse_AddOwned, 0x6)
 {
 	GET(BuildingClass*, pThis, ESI);
 	GET(HouseClass*, pNewOwner, EBP);
+	AIBaseGrowth::OnForwardCapture(pNewOwner,pThis);
 	const auto pTypeExt = BuildingTypeExt::Fetch(pThis->Type);
 	const auto pNewOwnerExt = HouseExt::Fetch(pNewOwner);
 
@@ -1508,6 +1511,7 @@ DEFINE_HOOK(0x449306, BuildingClass_SetOwningHouse_Sell, 0x6)
 {
 	enum { NoSell = 0x44936E };
 	GET(BuildingClass*, pThis, ESI);
+	if (AIBaseGrowth::IsCaptureAnchor(pThis))return NoSell;
 	return BuildingTypeExt::Fetch(pThis->Type)->AISellCapturedBuilding.Get(RulesExt::Global()->AISellCapturedBuilding) ? 0 : NoSell;
 }
 

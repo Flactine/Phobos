@@ -1,6 +1,7 @@
 #include "AITriggerConditions.h"
 #include <AITriggerTypeClass.h>
 #include "AITechRoutes.h"
+#include "AIStrategy.h"
 #include <CCINIClass.h>
 #include <BuildingClass.h>
 #include <HouseClass.h>
@@ -52,7 +53,7 @@ namespace
         }
     };
 
-    enum class Kind { Invalid, All, Any, Not, Count, Prerequisite, Money, PowerSurplus, LowPower, SuperWeapon, TechRoute };
+    enum class Kind { Invalid, All, Any, Not, Count, Prerequisite, Money, PowerSurplus, LowPower, SuperWeapon, TechRoute, CaptureRaids };
     enum class Subject { Self, Enemy, Neutral };
     enum class Comparison { Less, LessEqual, Equal, GreaterEqual, Greater, NotEqual };
     struct Node
@@ -212,6 +213,7 @@ namespace
             else if (type == "POWERSURPLUS") n.Type = Kind::PowerSurplus;
             else if (type == "LOWPOWER") n.Type = Kind::LowPower;
             else if (type == "SUPERWEAPON") n.Type = Kind::SuperWeapon;
+            else if (type == "CAPTURERAIDS") n.Type = Kind::CaptureRaids;
             else if (type == "TECHROUTE") n.Type = Kind::TechRoute;
             else n.Valid = false;
             if (n.Type == Kind::All || n.Type == Kind::Any || n.Type == Kind::Not)
@@ -254,7 +256,7 @@ namespace
                     n.Route = Get(p, "Route");
                     if (n.Route.empty() || !AITechRoutes::Registered(n.Route.c_str())) n.Valid = false;
                 }
-                else if (n.Type == Kind::LowPower || n.Type == Kind::Prerequisite)
+                else if (n.Type == Kind::LowPower || n.Type == Kind::Prerequisite || n.Type == Kind::CaptureRaids)
                 {
                     bool value = true;
                     if (!Get(p, "Value").empty() && !Boolean(Get(p, "Value"), value)) n.Valid = false;
@@ -384,6 +386,7 @@ namespace
             case Kind::Money: result = Compare(house->Available_Money(), node.Compare, node.Value); break;
             case Kind::PowerSurplus: result = Compare(double(house->PowerOutput) - house->PowerDrain, node.Compare, node.Value); break;
             case Kind::LowPower: result = house->HasLowPower() == (node.Value != 0); break;
+            case Kind::CaptureRaids: result = AIStrategy::CaptureBases(house) == (node.Value != 0); break;
             case Kind::TechRoute: result = AITechRoutes::Matches(house, node.Route.c_str()); break;
             case Kind::SuperWeapon:
                 for (auto* super : house->Supers)

@@ -58,6 +58,8 @@ public:
 	Valueable<SHPStruct*> SelectedInfo_Bottom;
 	Valueable<SHPStruct*> SelectedInfo_Toggle;
 	CustomPalette SelectedInfo_Palette;
+	PhobosPCXFile SelectedInfo_PanelPCX;
+	PhobosPCXFile SelectedInfo_EmblemPCX;
 
 	SideExt(SideClass* OwnerObject) : AbstractTypeExt(OwnerObject)
 		, ArrayIndex { -1 }

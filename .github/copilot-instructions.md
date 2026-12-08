@@ -359,6 +359,15 @@ DEFINE_EXPORT(void, RegisterSightModifier_Phobos, OldCallbackType callback);  //
 
 The docs live in `docs/` and are built with [Sphinx](https://sphinx-doc.org/) + [MyST parser](https://myst-parser.readthedocs.io/) (Markdown with Sphinx directives). They are hosted on [Read the Docs](https://readthedocs.io/).
 
+### Mix-ECpack feature manual
+
+When adding a feature or changing a user-facing feature or INI tag in this fork, update the Chinese [fork feature manual](../整合包说明/额外功能说明.md) in the same change. The upstream Sphinx documentation is maintained separately. Check the fork manual before marking the change complete.
+
+- Place the entry in the appropriate category. Follow the adjacent entries for heading level, separators, and the matching table-of-contents and return links.
+- Use a fenced `ini` example and explain the relevant INI file and section, defaults, accepted values, units, and interactions. Verify the sample keys and defaults against the implementation.
+- Credit features implemented by the coding assistant as `凌风之云awa`, using the manual's existing `*by …*` format. Retain existing contributor and upstream credits where applicable.
+
+
 ### Syntax and formatting
 
 Doc pages use **MyST-flavored Markdown** (`.md`), not reStructuredText. Key MyST features used in this project:

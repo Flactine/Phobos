@@ -1,5 +1,6 @@
 ﻿#include "Body.h"
 #include <Misc/AIRetarget.h>
+#include <Misc/AIStrategy.h>
 #include <Misc/AIBaseGrowth.h>
 #include <Utilities/Helpers.Alex.h>
 #include <Ext/Infantry/Body.h>
@@ -51,7 +52,7 @@ DEFINE_HOOK(0x6E9443, TeamClass_AI, 0x8)
 
 	// Whole TeamClass::AI epilogue: no unfinished inner arguments at this entry.
 	// Holding a dangerous pursuit preserves the current script line and Focus.
-	if (AIBaseGrowth::HoldDeploymentTeam(pTeam))
+	if (AIBaseGrowth::HoldDeploymentTeam(pTeam) || AIStrategy::Mobilized(pTeam))
 		return 0x6E94C1;
 	if (AIRetarget::Update(pTeam))
 		return 0x6E94C1;

@@ -63,7 +63,7 @@ void Weather_LoadConfig(CCINIClass& ini);
  * (缺席键继承全局)。这就是"只给某些地图开雨雪雷"的入口。 */
 void Weather_ApplyScenConfig(CCINIClass* pMapIni);
 
-/* 每帧绘制 (AfterMap 钩调, 三趟地图画完之后、UI 与缩放呈现之前):
+/* 每帧绘制（主视口战术前景解锁之后、任务计时器与缩放呈现之前）:
  * 画进本帧"未缩放视口原图面" (Phobos 侧 = DSurface::Composite 的 ViewBounds,
  * 与 MOEx 原始视图获取同语义) —— 天气是战场画面的一部分, 跟着原图走缩放呈现,
  * 也因此无UI截图与存档缩略图天然包含天气。

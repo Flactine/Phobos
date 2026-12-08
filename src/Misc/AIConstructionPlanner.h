@@ -22,6 +22,7 @@ struct Search {
 bool Enabled(HouseClass* house);
 bool Manages(HouseClass* house,BuildingTypeClass* type);
 bool Searching(HouseClass* house,int type);
+bool RelocateDefense(HouseClass*, BuildingTypeClass*, CellStruct anchor, int attempt, CellStruct& out);
 bool PrerequisitesReady(HouseClass* house,BuildingTypeClass* type);
 bool Deferred(HouseClass* house,int type);
 void Defer(HouseClass* house,int type,const char* reason,CellStruct retry=CellStruct::Empty);

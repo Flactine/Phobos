@@ -1,5 +1,7 @@
 ﻿#include "SelectedInfoClass.h"
 
+#include <algorithm>
+
 #include <AircraftClass.h>
 #include <FactoryClass.h>
 #include <SpawnManagerClass.h>
@@ -10,6 +12,49 @@
 #include <Ext/BuildingType/Body.h>
 
 SelectedInfoClass SelectedInfoClass::Instance;
+
+namespace
+{
+	UniqueGamePtr<BSurface> MakeFooterSkin(BSurface& panel, int extraWidth)
+	{
+		constexpr int footerHeight = SelectedInfoClass::FooterHeight;
+		constexpr int endCapWidth = 15;
+		const int width = panel.GetWidth();
+		const int bodyWidth = width - endCapWidth;
+		const int sourcePitch = panel.GetPitch();
+		if (panel.GetBytesPerPixel() != sizeof(WORD) || sourcePitch < width * int(sizeof(WORD)))
+			return {};
+
+		UniqueGamePtr<BSurface> footer(GameCreate<BSurface>(width + extraWidth, footerHeight));
+		const int destPitch = footer->GetPitch();
+		if (destPitch < (width + extraWidth) * int(sizeof(WORD)))
+			return {};
+		const auto* source = static_cast<const unsigned char*>(panel.Lock(0, 0));
+		if (!source)
+			return {};
+		auto* dest = static_cast<unsigned char*>(footer->Lock(0, 0));
+
+		if (dest)
+		{
+			for (int y = 0; y < footerHeight; ++y)
+			{
+				const auto* row = reinterpret_cast<const WORD*>(
+					source + (panel.GetHeight() - footerHeight + y) * sourcePitch);
+				auto* output = reinterpret_cast<WORD*>(dest + y * destPitch);
+				std::copy_n(row, bodyWidth, output);
+				// Extend the trim before its right end cap, leaving room for
+				// the expand and paging buttons.
+				std::fill_n(output + bodyWidth, extraWidth, row[bodyWidth - 1]);
+				std::copy_n(row + bodyWidth, endCapWidth, output + bodyWidth + extraWidth);
+			}
+			footer->Unlock();
+		}
+		panel.Unlock();
+		if (!dest)
+			return {};
+		return footer;
+	}
+}
 
 void SelectedInfoClass::InitClear()
 {
@@ -107,12 +152,18 @@ void SelectedInfoClass::InitClear()
 		}
 	}
 
+	this->CompactFooterSkin.reset();
+	this->MultiFooterSkin.reset();
+	this->PanelSkin = nullptr;
+	this->IdleEmblem = nullptr;
+	this->ExtraWidth = 0;
 	this->MaxCameo = 0;
 	this->Current = 0;
 	this->ShouldUpdate = false;
 	this->SingleSelect = true;
 	this->ObtainSelect = false;
 	this->IsHovering = false;
+	this->ObserverFooterOnly = false;
 }
 
 void SelectedInfoClass::InitIO()
@@ -126,12 +177,32 @@ void SelectedInfoClass::InitIO()
 	if (!pBottomSHP || pBottomSHP->Frames < 3)
 		return;
 
-	const auto bottom = DSurface::Composite->GetHeight() - 32;
+	const auto viewportWidth = DSurface::Composite->GetWidth() - 150;
+	const auto pPanel = pSideExt->SelectedInfo_PanelPCX.GetSurface();
+	if (pPanel && pPanel->GetWidth() >= CompactFooterWidth && pPanel->GetWidth() <= viewportWidth
+		&& pPanel->GetHeight() == MainHeight + FooterHeight)
+	{
+		this->PanelSkin = pPanel;
+		this->ExtraWidth = pPanel->GetWidth() - CompactFooterWidth;
+		this->CompactFooterSkin = MakeFooterSkin(*pPanel, 0);
+		if (pPanel->GetWidth() + MultiControlsWidth <= viewportWidth)
+			this->MultiFooterSkin = MakeFooterSkin(*pPanel, MultiControlsWidth);
+	}
 
-	if (const auto pMainSHP = pSideExt->SelectedInfo_Main.Get())
+	const auto pEmblem = pSideExt->SelectedInfo_EmblemPCX.GetSurface();
+	if (pEmblem && pEmblem->GetWidth() == CameoWidth && pEmblem->GetHeight() == CameoHeight)
+		this->IdleEmblem = pEmblem;
+
+	// The command bar reserves 32 pixels. Its art starts below the transparent
+	// top edge, so bring the skinned footer down into that padding.
+	const auto bottom = DSurface::Composite->GetHeight() - 32 + (this->PanelSkin ? 4 : 0);
+	const auto extra = this->ExtraWidth;
+
+	if (pSideExt->SelectedInfo_Main.Get() || this->PanelSkin || this->IdleEmblem)
 	{
 		{
-			const auto pButton = GameCreate<SelectedColumnClass>(0, bottom - 100, 203, 79);
+			const auto pButton = GameCreate<SelectedColumnClass>(0, bottom - MainHeight - FooterHeight,
+				this->PanelSkin ? this->PanelSkin->GetWidth() : MainWidth, MainHeight);
 			pButton->Zap();
 			GScreenClass::Instance.AddButton(pButton);
 			this->MainColumn = pButton;
@@ -142,14 +213,14 @@ void SelectedInfoClass::InitIO()
 			if (pButtonSHP->Frames >= 7)
 			{
 				{
-					const auto pButton = GameCreate<SelectedButtonClass>(0, 197, bottom - 79);
+					const auto pButton = GameCreate<SelectedButtonClass>(0, 197 + extra, bottom - 79);
 					pButton->Zap();
 					GScreenClass::Instance.AddButton(pButton);
 					this->PushButton = pButton;
 				}
 
 				{
-					const auto pButton = GameCreate<SelectedButtonClass>(1, 197, bottom - 50);
+					const auto pButton = GameCreate<SelectedButtonClass>(1, 197 + extra, bottom - 50);
 					pButton->Zap();
 					GScreenClass::Instance.AddButton(pButton);
 					this->AmmoButton = pButton;
@@ -169,21 +240,21 @@ void SelectedInfoClass::InitIO()
 			if (pBuffSHP->Frames >= 15)
 			{
 				{
-					const auto pButton = GameCreate<SelectedNotButtonClass>(0, 179, bottom - 93);
+					const auto pButton = GameCreate<SelectedNotButtonClass>(0, 179 + extra, bottom - 93);
 					pButton->Zap();
 					GScreenClass::Instance.AddButton(pButton);
 					this->InfoIconA = pButton;
 				}
 
 				{
-					const auto pButton = GameCreate<SelectedNotButtonClass>(1, 179, bottom - 77);
+					const auto pButton = GameCreate<SelectedNotButtonClass>(1, 179 + extra, bottom - 77);
 					pButton->Zap();
 					GScreenClass::Instance.AddButton(pButton);
 					this->InfoIconD = pButton;
 				}
 
 				{
-					const auto pButton = GameCreate<SelectedNotButtonClass>(2, 179, bottom - 61);
+					const auto pButton = GameCreate<SelectedNotButtonClass>(2, 179 + extra, bottom - 61);
 					pButton->Zap();
 					GScreenClass::Instance.AddButton(pButton);
 					this->InfoIconS = pButton;
@@ -200,7 +271,7 @@ void SelectedInfoClass::InitIO()
 	}
 
 	{
-		const auto pButton = GameCreate<SelectedToggleClass>(0, Phobos::Config::SelectedDisplay_Enable ? 238 : 2, bottom - 17);
+		const auto pButton = GameCreate<SelectedToggleClass>(0, Phobos::Config::SelectedDisplay_Enable ? 238 + extra : 2, bottom - 17);
 		pButton->Zap();
 		GScreenClass::Instance.AddButton(pButton);
 		this->ToggleV = pButton;
@@ -240,6 +311,7 @@ void SelectedInfoClass::InitIO()
 	}
 
 	this->ShouldUpdate = true;
+	this->ObserverFooterOnly = Game::ObserverMode || HouseClass::IsCurrentPlayerObserver();
 	this->MaxCameo = std::min(Phobos::Config::SelectedDisplay_MaxCameo, (DSurface::Composite->GetWidth() - 150) / 60);
 
 	for (int i = this->GetMaxCameo(); i < 20; ++i)
@@ -247,11 +319,14 @@ void SelectedInfoClass::InitIO()
 		if (const auto& pButton = this->Cameos[i])
 			pButton->Disabled = true;
 	}
+	if (this->ObserverFooterOnly)
+		this->UpdateVisible();
 }
 
 void SelectedInfoClass::SwitchExpand()
 {
-	if (!Phobos::Config::SelectedDisplay_Enable)
+	if (Game::ObserverMode || HouseClass::IsCurrentPlayerObserver()
+		|| !Phobos::Config::SelectedDisplay_Enable)
 		return;
 
 	Phobos::Config::SelectedDisplay_Expand = !Phobos::Config::SelectedDisplay_Expand;
@@ -273,10 +348,11 @@ void SelectedInfoClass::SwitchVisible()
 void SelectedInfoClass::UpdateVisible()
 {
 	const bool enable = Phobos::Config::SelectedDisplay_Enable;
-	auto disabled = !enable || !this->SingleSelect || !this->ObtainSelect;
+	const bool observer = this->ObserverFooterOnly;
+	auto disabled = observer || !enable || !this->SingleSelect || !this->ObtainSelect;
 
 	if (const auto& pButton = this->MainColumn)
-		pButton->Disabled = disabled;
+		pButton->Disabled = observer || (disabled && (!enable || !this->SingleSelect || (!this->PanelSkin && !this->IdleEmblem)));
 
 	if (const auto& pButton = this->PushButton)
 		pButton->Disabled = disabled;
@@ -296,12 +372,14 @@ void SelectedInfoClass::UpdateVisible()
 	if (const auto& pButton = this->InfoIconS)
 		pButton->Disabled = disabled;
 
-	disabled = !enable || this->SingleSelect;
+	disabled = observer || !enable || this->SingleSelect;
 	int size = this->CurrentSelectCameo.size();
 	int cameoCount = 0;
 
 	if (size == 1 || Phobos::Config::SelectedDisplay_Expand)
 		size = this->CurrentSelectTechno.size();
+	if (observer)
+		size = 0;
 
 	for (int i = 0; i < this->GetMaxCameo(); ++i)
 	{
@@ -324,20 +402,34 @@ void SelectedInfoClass::UpdateVisible()
 		cameoCount = size;
 	}
 
+	const bool compact = observer || this->SingleSelect;
+	const bool hasSkin = observer ? bool(this->CompactFooterSkin)
+		: (this->SingleSelect ? this->PanelSkin != nullptr : bool(this->MultiFooterSkin));
+	const int extra = hasSkin ? this->ExtraWidth : 0;
+	const int footerWidth = CompactFooterWidth + extra + (compact ? 0 : MultiControlsWidth);
 	if (const auto& pButton = this->MainBottom)
-		pButton->Width = std::max((enable ? (this->SingleSelect ? 253 : 289) : 17), cameoCount * 60);
+		pButton->Width = std::max(enable ? footerWidth : 17, cameoCount * CameoWidth);
 
 	if (const auto& pButton = this->ToggleV)
-		pButton->X = enable ? 238 : 2;
+		pButton->X = enable ? 238 + extra : 2;
 
 	if (const auto& pButton = this->ToggleE)
+	{
+		pButton->X = 250 + extra;
 		pButton->Disabled = disabled;
+	}
 
 	if (const auto& pButton = this->ScrollL)
+	{
+		pButton->X = 262 + extra;
 		pButton->Disabled = disabled;
+	}
 
 	if (const auto& pButton = this->ScrollR)
+	{
+		pButton->X = 274 + extra;
 		pButton->Disabled = disabled;
+	}
 }
 
 void SelectedInfoClass::UpdateSelected()
@@ -405,20 +497,29 @@ void SelectedInfoClass::UpdateRecordCameo(const SelectRecordStruct& Record)
 
 void SelectedInfoClass::DrawInfo()
 {
-	const bool drawAll = Phobos::Config::SelectedDisplay_Enable;
+	const bool observer = Game::ObserverMode || HouseClass::IsCurrentPlayerObserver();
+	if (this->ObserverFooterOnly != observer)
+	{
+		this->ObserverFooterOnly = observer;
+		this->IsHovering = false;
+		this->ShouldUpdate = true;
+		this->UpdateVisible();
+	}
+
+	const bool drawAll = Phobos::Config::SelectedDisplay_Enable && !observer;
 
 	if (drawAll)
 	{
 		if (this->ShouldUpdate)
 			this->UpdateSelected();
 
+		if (this->SingleSelect && this->MainColumn && (this->ObtainSelect || this->PanelSkin || this->IdleEmblem))
+			this->MainColumn->DrawInfo();
+
 		if (this->ObtainSelect)
 		{
 			if (this->SingleSelect)
 			{
-				if (const auto& pButton = this->MainColumn)
-					pButton->DrawInfo();
-
 				if (const auto& pButton = this->PushButton)
 					pButton->DrawInfo();
 

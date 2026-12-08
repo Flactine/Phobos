@@ -1,3 +1,5 @@
+#include <Misc/AIFailureDiagnostics.h>
+#include "AIStrategy.h"
 #include <Ext/TerrainType/Body.h>
 #include "AIConstructionPlanner.h"
 #include "AIMapAdaptation.h"
@@ -138,6 +140,7 @@ struct Facts {
     }
     int Priority(HouseClass* house,BuildingTypeClass* type) const {
         auto* rules=RulesClass::Instance;
+        if(AIStrategy::BarracksFirst(house) && !Barracks && Member(type,rules->BuildBarracks))return 1100;
         if(type->PowerBonus>0 && (Power==0 || house->PowerOutput<house->PowerDrain+house->PowerSurplus))return 1000;
         if(Member(type,rules->BuildRefinery) && (Refinery==0 || house->CountResourceDestinations==0))return 900;
         if(Member(type,rules->BuildBarracks) && Barracks==0)return 800;
@@ -179,20 +182,21 @@ bool KeepsProductionAccess(HouseClass* house,BuildingTypeClass* product,CellStru
     return true;
 }
 bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spacing) {
+    using namespace AIFailureDiagnostics;
     auto& map=MapClass::Instance;
-    if(at==CellStruct::Empty || !map.IsWithinUsableArea(at,false))return false;
+    if(at==CellStruct::Empty || !map.IsWithinUsableArea(at,false))return Rejected(Reject::Outside, at);
     auto* target=map.TryGetCellAt(at);
     auto* center=map.TryGetCellAt(house->Base.Center);
-    if(!target || target->MapCoords!=at)return false;
+    if(!target || target->MapCoords!=at)return Rejected(Reject::Outside, at);
     const int w=type->GetFoundationWidth(),h=type->GetFoundationHeight(false);
-    if(w<=0 || h<=0)return false;
-    if(!AIMapAdaptation::AllowsSite(house,type,at,ReservingSpace))return false;
+    if(w<=0 || h<=0)return Rejected(Reject::Foundation, at);
+    if(!AIMapAdaptation::AllowsSite(house,type,at,ReservingSpace))return Rejected(Reject::Reserved, at);
     using Proximity=bool(__thiscall*)(HouseClass*,BuildingTypeClass*,CellStruct*);
     // Exact native acceptance interfaces from 5069CD..506A38; never replace
     // legal foundations, ownership proximity or height with our layout score.
     const int level=AIBaseGrowth::PlacementLevel(house,at,center?int(center->Level):int(target->Level));
     if(type->Naval) {
-        if(!target->IsClearToMove(SpeedType::Float,true,true,-1,MovementZone::Normal,-1,target->ContainsBridge()))return false;
+        if(!target->IsClearToMove(SpeedType::Float,true,true,-1,MovementZone::Normal,-1,target->ContainsBridge()))return Rejected(Reject::Water, at);
         bool withinNavalRange=false;
         // Native naval placement uses AINavalYardAdjacency. An explicitly
         // expanded base may use its own yard rather than only ConYards[0].
@@ -200,12 +204,14 @@ bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spaci
             const double range=RulesClass::Instance->AINavalYardAdjacency*256.0;
             if(target->GetCoords().DistanceFrom(yard->GetCoords())<=range){withinNavalRange=true;break;}
         }
-        if(!withinNavalRange)return false;
+        if(!withinNavalRange)return Rejected(Reject::YardRange, at);
     }
-    if(!AIConstructionPlanner::IsAreaFree(house,type,at,spacing)
-        || !type->CanCreateHere(at,house) || (!type->Naval && std::abs(level-int(target->Level))>=3)
-        || (!type->Naval && !reinterpret_cast<Proximity>(0x50B760)(house,type,&at)))return false;
-    return KeepsProductionAccess(house,type,at,w,h);
+    if(!AIConstructionPlanner::IsAreaFree(house,type,at,spacing))return false;
+    if(!type->CanCreateHere(at,house))return Rejected(Reject::NativeFoundation,at);
+    if(!type->Naval && std::abs(level-int(target->Level))>=3)return Rejected(Reject::Level,at);
+    if(!type->Naval && !reinterpret_cast<Proximity>(0x50B760)(house,type,&at))return Rejected(Reject::Proximity,at);
+    if(!KeepsProductionAccess(house,type,at,w,h))return Rejected(Reject::Exit,at);
+    return true;
 }
 int Spacing(BuildingTypeClass* type,int stage) {
     if(type->Naval)return 1; // Native Nearby_Location reserves width/height +2.
@@ -266,6 +272,23 @@ bool AIConstructionPlanner::Searching(HouseClass* house,int type) {
     if(!Enabled(house))return false;
     for(const auto& search:HouseExt::Fetch(house)->AIConstructionSearches)
         if(search.Type==type)return search.Result==SiteResult::Pending;
+    return false;
+}
+bool AIConstructionPlanner::RelocateDefense(HouseClass* house, BuildingTypeClass* type, CellStruct anchor, int attempt, CellStruct& out)
+{
+    if(!Manages(house,type) || attempt<=0)return false;
+    if(!MapClass::Instance.IsWithinUsableArea(anchor,false))anchor=house->Base.Center;
+    const int first=(attempt-1)*24;
+    for(int i=first;i<first+24;++i)
+    {
+        int radius=1, offset=i;
+        while(offset>=8*radius){offset-=8*radius;++radius;}
+        const int side=offset/(2*radius), k=offset%(2*radius);
+        const int x=side==0?-radius+k:side==1?radius:side==2?radius-k:-radius;
+        const int y=side==0?-radius:side==1?-radius+k:side==2?radius:radius-k;
+        const CellStruct at{short(anchor.X+x),short(anchor.Y+y)};
+        if(Candidate(house,type,at,0)){out=at;return true;}
+    }
     return false;
 }
 bool AIConstructionPlanner::PrerequisitesReady(HouseClass* house,BuildingTypeClass* type) {
@@ -582,6 +605,13 @@ DEFINE_HOOK(0x4FE893,HouseClass_AdaptivePowerDemandReservation,0xA) {
     if(!AIConstructionPlanner::Enabled(house))return 0;
     auto* power=R->EDI<BuildingTypeClass*>();
     auto* current=R->Stack<BaseNodeClass*>(0x10);
+    if(current && current->BuildingTypeIndex>=0 && current->BuildingTypeIndex<BuildingTypeClass::Array.Count
+        && AIStrategy::BarracksFirst(house) && Member(BuildingTypeClass::Array[current->BuildingTypeIndex],RulesClass::Instance->BuildBarracks)
+        && Facts(house).Barracks==0)
+    {
+        house->ProducingBuildingTypeIndex=current->BuildingTypeIndex;
+        return 0x4FEA48;
+    }
     auto& nodes=house->Base.BaseNodes;
     for(int i=0;i<nodes.Count;++i) {
         const auto& node=nodes.Items[i];

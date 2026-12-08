@@ -107,6 +107,16 @@ public:
 	DWORD LastTargetID;
 	int AccumulatedGattlingValue;
 	bool ShouldUpdateGattlingValue;
+	int LastSiegeHit = -1000;
+	int SiegeReview = 0;
+	CellStruct BypassCell {};
+	CellStruct BypassGoal {};
+	TechnoClass* BypassTarget = nullptr;
+	int BypassUntil = 0;
+	CellStruct RallyAt {};
+	int RallyUntil = 0;
+	int AssaultEpoch = -1;
+
 	AttachEffectClass* AETauntController = nullptr;
 	size_t AETauntIndex = 0;
 	int AttachedEffectInvokerCount;

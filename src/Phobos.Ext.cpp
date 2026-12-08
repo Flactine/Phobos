@@ -1,3 +1,5 @@
+#include <Misc/AIFailureDiagnostics.h>
+#include <Misc/AIStrategy.h>
 #include <Misc/AICombatDeploy.h>
 #include <Misc/AIConstructionPlanner.h>
 #include <Misc/AICombatSupport.h>
@@ -357,6 +359,7 @@ using PhobosTypeRegistry = TypeRegistry <
 	AITaskRegistry,
 	AITaskArbiter,
 	AICombatSupport,
+	AIStrategy,
 	AICombatDeploy,
 	AITriggerConditions,
 	AIRetarget,
@@ -389,6 +392,7 @@ DEFINE_HOOK(0x7258D0, AnnounceInvalidPointer, 0x6)
 
 DEFINE_HOOK(0x685659, Scenario_ClearClasses, 0xa)
 {
+	AIFailureDiagnostics::Reset();
 	BridgeLookup::Clear();
 	SightEdges::Clear();
 	SHPScaling::Clear();
@@ -417,6 +421,7 @@ DEFINE_HOOK(0x67D32C, SaveGame_Phobos, 0x5)
 DEFINE_HOOK(0x67E826, LoadGame_Phobos, 0x6)
 {
 	GET(IStream*, pStm, ESI);
+	AIFailureDiagnostics::Reset();
 
 	if (!PhobosTypeRegistry::LoadGlobals(pStm) || !PhobosTypeRegistry::LoadExtensions(pStm))
 		Debug::FatalErrorAndExit("LoadGame - Failed to load Phobos data!\n");
@@ -469,7 +474,7 @@ DEFINE_HOOK(0x67F7C8, LoadGame_Phobos_End, 0x5)
 
 // Private stream-layout revision; it is independent of the public Recloud
 // version. Serialized extension fields require a matching stream layout.
-constexpr int ConstructionSaveLayoutOffset=0x15000000;
+constexpr int ConstructionSaveLayoutOffset=0x16000000;
 DEFINE_HOOK(0x67D04E, GameSave_SavegameInformation, 0x7)
 {
 	REF_STACK(SavegameInformation, Info, STACK_OFFSET(0x4A4, -0x3F4));

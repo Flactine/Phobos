@@ -100,7 +100,6 @@ public:
 	void UpdateAIDefenseProduction();
 	bool TryStartAIDefenseProduction(const BaseNodeClass& node);
 	void ClearAIDefenseFactory();
-	void MarkAIDefenseNodePlaced();
 
 	// Factories that exist but don't count towards multiple factory bonus.
 	int NumAirpads_NonMFB;

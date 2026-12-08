@@ -2,6 +2,7 @@
 
 class TeamClass;
 class FootClass;
+class TechnoClass;
 class CCINIClass;
 class PhobosStreamReader;
 class PhobosStreamWriter;
@@ -19,6 +20,7 @@ public:
     static void PointerGotInvalid(void* object, bool removed);
     static void Forget(TeamClass* team);
     static bool Update(TeamClass* team); // true: hold this attack action, not its script line
+    static double DamagePerFrame(TechnoClass* firer, TechnoClass* target);
     static bool AllowOrders(TeamClass* team, FootClass* member);
     static void RedirectSupport(TeamClass* team, AbstractClass* target);
     static bool TakeSupportOrderBudget();

@@ -2034,6 +2034,15 @@ void TechnoExt::Serialize(T& Stm)
 		.Process(this->CurrentDelayedFireAnim)
 		.Process(this->DropCrate)
 		.Process(this->DropCrateType)
+		.Process(this->LastSiegeHit)
+		.Process(this->SiegeReview)
+		.Process(this->BypassCell)
+		.Process(this->BypassGoal)
+		.Process(this->BypassTarget)
+		.Process(this->BypassUntil)
+		.Process(this->RallyAt)
+		.Process(this->RallyUntil)
+		.Process(this->AssaultEpoch)
 		.Process(this->AETauntController)
 		.Process(this->AETauntIndex)
 		.Process(this->AttachedEffectInvokerCount)
@@ -2080,6 +2089,7 @@ void TechnoExt::OnDetach(AbstractClass* pTarget, bool removed)
 
 void TechnoExt::OnDetach(TechnoClass* pTarget, bool removed)
 {
+	AnnounceInvalidPointer(this->BypassTarget, pTarget);
 	AnnounceInvalidPointer(this->ShiftApplier, pTarget);
 	AnnounceInvalidPointer(this->DeathWeaponInvoker, pTarget);
 	if (!removed)

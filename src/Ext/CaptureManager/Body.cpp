@@ -1,4 +1,6 @@
-﻿#include "Body.h"
+﻿#include <Misc/AIStrategy.h>
+#include <TeamClass.h>
+#include "Body.h"
 
 #include <Ext/Techno/Body.h>
 #include <Utilities/AresHelper.h>
@@ -202,9 +204,12 @@ bool CaptureManagerExt::CaptureUnit(CaptureManagerClass* pManager, TechnoClass* 
 
 		auto const pOwner = pManager->Owner;
 
+		auto* foot = abstract_cast<FootClass*>(pTarget);
+		auto* team = foot ? foot->Team : nullptr;
 		if (pTarget->SetOwningHouse(pOwner->Owner, !silent))
 		{
 			pTarget->MindControlledBy = pOwner;
+			if(team && TeamClass::Array.FindItemIndex(team)>=0)AIStrategy::Rescue(team,pOwner);
 
 			pManager->DecideUnitFate(pTarget);
 

@@ -1,4 +1,5 @@
-﻿#include <Misc/AICombatDeploy.h>
+﻿#include <Misc/AIStrategy.h>
+#include <Misc/AICombatDeploy.h>
 #include <Ext/Unit/Footprint.h>
 #include <TunnelLocomotionClass.h>
 #include <Utilities/TargetEnvironment.h>
@@ -1780,6 +1781,8 @@ DEFINE_HOOK(0x6FCF3E, TechnoClass_SetTarget_After, 0x6)
 		ext->AETauntController->ReleaseTauntTarget(pThis);
 
 	Footprint::LogPayloadCommand("SetTargetAfter", pThis, pTarget);
+	pTarget = AIStrategy::ResolveTarget(pThis, pTarget);
+	R->EDI(pTarget); // Native spawn manager and particle cleanup use the resolved target too.
 
 	// Remember an attack order issued during takeoff; the target itself must
 	// not reach the engine until departure completes.

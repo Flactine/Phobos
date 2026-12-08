@@ -48,6 +48,17 @@ public:
 	bool SchedulerCancelling { false };
 	int RetargetNextReview { 0 };
 	int RetargetLastSwitch { 0 };
+	int AssaultUntil = 0;
+	int PressureBuilding = -1;
+	int KiteTarget = -1;
+	int KiteSince = 0;
+	int KiteDistance = 0;
+	CellStruct KiteCell {};
+	int StrategyReview = 0;
+	int RaidTarget = -1;
+	int RaidIndex = -1; // Array lookup hint. The saved unique ID is authoritative.
+	int RaidUntil = 0;
+
 	int RetargetFocusID { -1 };
 	int RetargetScriptID { -1 };
 	int RetargetLine { -1 };

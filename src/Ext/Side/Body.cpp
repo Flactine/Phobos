@@ -62,6 +62,8 @@ void SideExt::LoadFromINIFile(CCINIClass* pINI)
 	this->SelectedInfo_Bottom.Read(exINI, pSection, "SelectedInfo.Bottom");
 	this->SelectedInfo_Toggle.Read(exINI, pSection, "SelectedInfo.Toggle");
 	this->SelectedInfo_Palette.LoadFromINI(pINI, pSection, "SelectedInfo.Palette");
+	this->SelectedInfo_PanelPCX.Read(pINI, pSection, "SelectedInfo.PanelPCX");
+	this->SelectedInfo_EmblemPCX.Read(pINI, pSection, "SelectedInfo.EmblemPCX");
 }
 
 // =============================
@@ -106,6 +108,8 @@ void SideExt::Serialize(T& Stm)
 		.Process(this->SelectedInfo_Bottom)
 		.Process(this->SelectedInfo_Toggle)
 		.Process(this->SelectedInfo_Palette)
+		.Process(this->SelectedInfo_PanelPCX)
+		.Process(this->SelectedInfo_EmblemPCX)
 		.Process(this->Sidebar_RadarOffsetFix)
 		;
 }

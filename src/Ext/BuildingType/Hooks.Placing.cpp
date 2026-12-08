@@ -1,4 +1,5 @@
-﻿#include "Body.h"
+﻿#include <Misc/AIFailureDiagnostics.h>
+#include "Body.h"
 #include <Misc/ConstructionPlacement.h>
 #include <Misc/AIProduction.h>
 #include <Misc/AIBaseGrowth.h>
@@ -1143,7 +1144,7 @@ static inline bool CheckBuildingFoundation(BuildingTypeClass* const pBuildingTyp
 		if (const auto pCell = MapClass::Instance.TryGetCellAt(topLeftCell + *pFoundation))
 		{
 			if (!pCell->CanThisExistHere(pBuildingType->SpeedType, pBuildingType, pHouse))
-				return false;
+				return AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::NativeFoundation, pCell->MapCoords);
 			else if (ProximityTemp::Exist)
 				noOccupy = false;
 		}
@@ -1255,11 +1256,13 @@ DEFINE_HOOK(0x4FB1EA, HouseClass_UnitFromFactory_HangUpPlaceEvent, 0x5)
 					--place.Times;
 					place.Timer.Start(8);
 
+					AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::Occupied, topLeftCell);
 					return TemporarilyCanNotBuild;
 				}
 				while (false);
 			}
 
+			if (canBuild && !noOccupy) AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::Occupied, topLeftCell);
 			revert = place.Times == 30 || !place.Type;
 			ClearPlacingBuildingData(&place);
 
@@ -1326,6 +1329,7 @@ DEFINE_HOOK(0x4FB1EA, HouseClass_UnitFromFactory_HangUpPlaceEvent, 0x5)
 		return CanBuild;
 	}
 
+	AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::Unlimbo, topLeftCell);
 	if (pBufferBuilding != pBuilding)
 		pBuilding->UnInit();
 

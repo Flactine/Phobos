@@ -1,4 +1,5 @@
-﻿#include "Body.h"
+﻿#include <Misc/AIFailureDiagnostics.h>
+#include "Body.h"
 
 #include <Ext/Rules/Body.h>
 
@@ -125,6 +126,7 @@ DEFINE_HOOK(0x586780, MapClass_IsAreaFree, 0x7)
 {
 	enum { ReturnFromFunction = 0x586887 };
 
+	using namespace AIFailureDiagnostics;
 	GET(MapClass*, pThis, ECX);
 	GET_STACK(RectangleStruct*, pRect, 0x4);
 	GET_STACK(const int, houseID, 0x8);
@@ -150,6 +152,7 @@ DEFINE_HOOK(0x586780, MapClass_IsAreaFree, 0x7)
 
 				if (!FindBuildLocationTemp::EvaluatingBuildLocation || !canBuild)
 				{
+					if (Current) Rejected(Reject::Terrain, pCell->MapCoords);
 					R->EAX(false);
 					return ReturnFromFunction;
 				}
@@ -170,13 +173,22 @@ DEFINE_HOOK(0x586780, MapClass_IsAreaFree, 0x7)
 				|| pCell->SlopeIndex
 				|| pCell->GetBuilding())
 			{
+				if (Current)
+				{
+					const auto why = (pCell->BaseSpacerOfHouses & mask) ? Reject::Spacer
+						: pCell->OverlayTypeIndex != -1 ? Reject::Overlay
+						: invalidPassability ? Reject::Passability : pCell->SlopeIndex ? Reject::Slope : Reject::Building;
+					Rejected(why, pCell->MapCoords);
+				}
 				R->EAX(false);
 				return ReturnFromFunction;
 			}
 		}
 	}
 
-	R->EAX(pThis->InLocalRadar(pRect, true));
+	const bool inside = pThis->InLocalRadar(pRect, true);
+	if (!inside && Current) Rejected(Reject::Outside, {short(pRect->X), short(pRect->Y)});
+	R->EAX(inside);
 	return ReturnFromFunction;
 }
 

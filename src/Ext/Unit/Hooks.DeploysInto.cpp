@@ -1,4 +1,6 @@
-﻿#include <IsometricTileTypeClass.h>
+﻿#include <Misc/AIFailureDiagnostics.h>
+#include <Utilities/Debug.h>
+#include <IsometricTileTypeClass.h>
 
 #include "Body.h"
 
@@ -126,6 +128,9 @@ DEFINE_HOOK(0x44A03C, BuildingClass_Mi_Selling_Transfer, 0x6)
 	GET(BuildingClass*, pStructure, EBP);
 	GET(UnitClass*, pUnit, EBX);
 
+	if (AIFailureDiagnostics::Enabled && pStructure->Type->ConstructionYard)
+		Debug::Log("[AIStrategy] phase=yard-undeployed building=%u vehicle=%u type=%s frame=%d\n",
+			unsigned(pStructure->UniqueID), unsigned(pUnit->UniqueID), pUnit->Type->ID, Unsorted::CurrentFrame);
 	TransferMindControlOnDeploy(pStructure, pUnit);
 	ShieldClass::SyncShieldToAnother(pStructure, pUnit);
 	TechnoExt::SyncInvulnerability(pStructure, pUnit);

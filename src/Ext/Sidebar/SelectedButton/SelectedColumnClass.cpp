@@ -1,4 +1,5 @@
 ﻿#include "SelectedColumnClass.h"
+#include <Interop/CampaignCinematic.h>
 #include "SelectedInfoClass.h"
 
 #include <GameOptionsClass.h>
@@ -14,7 +15,7 @@ SelectedColumnClass::SelectedColumnClass(int x, int y, int width, int height)
 
 bool SelectedColumnClass::Draw(bool forced)
 {
-	if (!ScenarioClass::Instance->UserInputLocked)
+	if (!ScenarioClass::Instance->UserInputLocked && !CampaignCinematicInterop::HideHud())
 		SelectedInfoClass::Instance.DrawInfo();
 
 	return true;
@@ -38,13 +39,30 @@ void SelectedColumnClass::DrawInfo() const
 	auto position = Point2D { this->X, this->Y };
 	auto surfaceRect = RectangleStruct { 0, 0, this->X + this->Width, this->Y + this->Height };
 
-	if (const auto pMainSHP = pSideExt->SelectedInfo_Main.Get())
+	const auto& info = SelectedInfoClass::Instance;
+	if (const auto pPanel = info.PanelSkin)
+	{
+		auto panelRect = RectangleStruct { this->X, this->Y, pPanel->GetWidth(), pPanel->GetHeight() };
+		PCX::Instance.BlitToSurface(&panelRect, DSurface::Composite, pPanel);
+	}
+	else if (const auto pMainSHP = pSideExt->SelectedInfo_Main.Get())
 	{
 		DSurface::Composite->DrawSHP(pSideExt->SelectedInfo_Palette.GetOrDefaultConvert(FileSystem::ANIM_PAL),
 			pMainSHP, 0, &position, &surfaceRect, BlitterFlags::bf_400, 0, 0, ZGradient::Ground, 1000, 0, 0, 0, 0, 0);
 	}
 
-	const auto pExt = SelectedInfoClass::Instance.CurrentSelectTechno[0];
+	if (info.CurrentSelectTechno.empty())
+	{
+		if (info.IdleEmblem && info.MainCameo)
+		{
+			const auto pCameo = info.MainCameo;
+			auto emblemRect = RectangleStruct { pCameo->X, pCameo->Y, pCameo->Width, pCameo->Height };
+			PCX::Instance.BlitToSurface(&emblemRect, DSurface::Composite, info.IdleEmblem);
+		}
+		return;
+	}
+
+	const auto pExt = info.CurrentSelectTechno.front();
 	const auto pTypeExt = pExt->TypeExtData;
 	const auto pThis = pExt->OwnerObject();
 	const auto pOwner = pThis->Owner;
@@ -76,25 +94,24 @@ void SelectedColumnClass::DrawInfo() const
 
 	TextPrintType printType = TextPrintType::Center | TextPrintType::Point8;
 	COLORREF color = Drawing::RGB_To_Int(Drawing::TooltipColor);
-	position += Point2D { 126, 5 };
+	position += Point2D { 126 + info.ExtraWidth / 2, 5 };
 
 	if (const auto name = (pDisplayTypeExt && !pDisplayTypeExt->EnemyUIName.Get().empty() && !pOwner->IsAlliedWith(HouseClass::CurrentPlayer))
 		? pDisplayTypeExt->EnemyUIName.Get().Text : pDisplayType->UIName)
 	{
-		size_t length = Math::min(wcslen(name), static_cast<size_t>(31));
+		wchar_t text[64] {};
+		const auto maxLength = info.ExtraWidth ? std::size(text) - 1 : 31;
+		size_t length = 0;
+		while (length < maxLength && name[length] && name[length] != L'\r' && name[length] != L'\n')
+			++length;
 
-		for (auto check = name; *check != L'\0'; ++check)
-		{
-			if (*check == L'\n')
-			{
-				length = static_cast<size_t>(check - name);
-				break;
-			}
-		}
-
-		wchar_t text[0x20] = {0};
 		wcsncpy_s(text, name, length);
-		text[length] = L'\0';
+		if (info.ExtraWidth)
+		{
+			const auto textWidth = 104 + info.ExtraWidth;
+			while (length && Drawing::GetTextDimensions(text, position, 0, 0, 0).Width > textWidth)
+				text[--length] = L'\0';
+		}
 		DSurface::Composite->DrawTextA(text, &surfaceRect, &position, color, 0, printType);
 	}
 
@@ -212,7 +229,8 @@ void SelectedColumnClass::DrawInfo() const
 		const auto infoIndex = pDisplayTypeExt ? pDisplayTypeExt->SelectedInfo_CameoIndex.Get() : 0;
 		SelectedInfoClass::GetValuesForDisplay(pThis, pDisplayType, infoType, value, maxValue, infoIndex);
 
-		auto drawRect = RectangleStruct { 10, position.Y + 24, static_cast<int>(180 * ((value <= -1 || maxValue <= 0) ? 1.0 : (static_cast<double>(value) / maxValue)) + 0.5), 15 };
+		const auto progress = (value <= -1 || maxValue <= 0) ? 1.0 : std::clamp(static_cast<double>(value) / maxValue, 0.0, 1.0);
+		auto drawRect = RectangleStruct { 10, position.Y + 24, static_cast<int>((180 + info.ExtraWidth) * progress + 0.5), 15 };
 		ColorStruct drawColor { 255, 255, 255 };
 		DSurface::Composite->FillRectTrans(&drawRect, &drawColor, 25);
 	}
@@ -357,12 +375,24 @@ void SelectedBottomClass::DrawInfo() const
 {
 	const auto pSideExt = SideExt::Fetch(SideClass::Array.Items[ScenarioClass::Instance->PlayerSideIndex]);
 	auto rect = RectangleStruct { 0, 0, this->X + this->Width, this->Y + this->Height };
+	const auto& info = SelectedInfoClass::Instance;
+	const bool enabled = Phobos::Config::SelectedDisplay_Enable;
+	BSurface* separateFooter = nullptr;
+	if (enabled)
+		separateFooter = info.ObserverFooterOnly ? info.CompactFooterSkin.get()
+			: (!info.SingleSelect ? info.MultiFooterSkin.get() : nullptr);
+	const bool useSkin = separateFooter || (enabled && !info.ObserverFooterOnly && info.SingleSelect && info.PanelSkin);
 	const auto pSHP = pSideExt->SelectedInfo_Bottom.Get();
 
-	if (pSHP && pSHP->Frames >= 3)
+	if (separateFooter)
+	{
+		RectangleStruct area { this->X, this->Y, separateFooter->GetWidth(), separateFooter->GetHeight() };
+		PCX::Instance.BlitToSurface(&area, DSurface::Composite, separateFooter);
+	}
+	else if (!useSkin && pSHP && pSHP->Frames >= 3)
 	{
 		const auto position = Point2D { this->X, this->Y };
-		const auto frame = Phobos::Config::SelectedDisplay_Enable ? (SelectedInfoClass::Instance.SingleSelect ? 1 : 2) : 0;
+		const auto frame = enabled ? (info.ObserverFooterOnly || info.SingleSelect ? 1 : 2) : 0;
 		DSurface::Composite->DrawSHP(pSideExt->SelectedInfo_Palette.GetOrDefaultConvert(FileSystem::ANIM_PAL),
 			pSHP, frame, &position, &rect, BlitterFlags::bf_400, 0, 0, ZGradient::Ground, 1000, 0, 0, 0, 0, 0);
 	}
@@ -388,22 +418,33 @@ void SelectedBottomClass::DrawInfo() const
 			color = 0x9FEC;
 	}
 
-	TextPrintType printType = TextPrintType::Center | TextPrintType::Point8;
-	auto location = Point2D { this->X + 38, this->Y + 4 };
+	const int contentWidth = 229 + (useSkin ? info.ExtraWidth : 0);
+	const int edges[] { 4, useSkin ? contentWidth * 28 / 100 : 81,
+		useSkin ? contentWidth * 67 / 100 : 165, contentWidth };
+	const int originalCenters[] { 38, 124, 204 };
+	const auto drawStat = [&](int index, const wchar_t* text, COLORREF foreColor)
+	{
+		const int left = edges[index];
+		const int width = edges[index + 1] - left;
+		// Native text positions are relative to the clip rectangle.
+		RectangleStruct bounds { this->X + left, this->Y + 1, width, 17 };
+		Point2D position { useSkin ? width / 2 : originalCenters[index] - left, 3 };
+		DSurface::Composite->DrawTextA(text, &bounds, &position, foreColor, 0,
+			TextPrintType::Center | TextPrintType::Point8);
+	};
+
 	{
 		wchar_t buffer[0x20];
 		swprintf_s(buffer, L"FPS: %u", fps);
-		DSurface::Composite->DrawTextA(buffer, &rect, &location, color, 0, printType);
+		drawStat(0, buffer, color);
 	}
 
-	location.X += 86;
 	{
 		wchar_t buffer[0x20];
 		swprintf_s(buffer, L"AVG: %.2lf", FPSCounter::GetAverageFrameRate());
-		DSurface::Composite->DrawTextA(buffer, &rect, &location, COLOR_WHITE, 0, printType);
+		drawStat(1, buffer, COLOR_WHITE);
 	}
 
-	location.X += 80;
 	{
 		auto second = 0;
 
@@ -431,6 +472,6 @@ void SelectedBottomClass::DrawInfo() const
 		else
 			swprintf_s(buffer, L"%02d:%02d", minute % 60, second % 60);
 
-		DSurface::Composite->DrawTextA(buffer, &rect, &location, COLOR_WHITE, 0, printType);
+		drawStat(2, buffer, COLOR_WHITE);
 	}
 }

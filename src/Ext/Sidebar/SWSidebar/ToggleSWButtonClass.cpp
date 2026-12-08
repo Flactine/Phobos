@@ -1,4 +1,5 @@
 ﻿#include "ToggleSWButtonClass.h"
+#include <Interop/CampaignCinematic.h>
 #include "SWSidebarClass.h"
 #include <GameOptionsClass.h>
 
@@ -12,7 +13,7 @@ ToggleSWButtonClass::ToggleSWButtonClass(int x, int y, int width, int height)
 
 bool ToggleSWButtonClass::Draw(bool forced)
 {
-	if (!ScenarioClass::Instance->UserInputLocked)
+	if (!ScenarioClass::Instance->UserInputLocked && !CampaignCinematicInterop::HideHud())
 		SWSidebarClass::Instance.DrawInfo();
 
 	return true;

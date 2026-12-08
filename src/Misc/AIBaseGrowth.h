@@ -26,6 +26,10 @@ public:
     static bool ChooseProduction(BuildingClass* producer,TechnoTypeClass*& candidate);
     static bool ProposeProduction(BuildingClass* producer, AIProductionOffer& offer);
     static unsigned long long CommitProduction(const AIProductionOffer& offer);
+    static BuildingClass* ForwardYard(HouseClass*);
+    static void GuardForwardYard(FootClass*);
+    static bool IsCaptureAnchor(BuildingClass*);
+    static void OnForwardCapture(HouseClass*, BuildingClass*);
     static void OnExit(BuildingClass* producer,FootClass* product);
     static bool OnDeployed(UnitClass* unit,BuildingClass* yard);
     static bool PreferredSite(HouseClass* house,BuildingTypeClass* type,CellStruct& origin,CellStruct& at);
