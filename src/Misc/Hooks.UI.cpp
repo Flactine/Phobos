@@ -1,5 +1,6 @@
 ﻿#include <Ext/Unit/Footprint.h>
 #include <PreviewClass.h>
+#include "LightConvFix.h"
 #include <Ext/Unit/FootprintDebug.h>
 #include <ThemeClass.h>
 #include <FPSCounter.h>
@@ -581,6 +582,10 @@ namespace DrawTimerTemp
 
 DEFINE_HOOK(0x6D3D10, TacticalClass_Render_BeforeAll, 0x6)
 {
+	const int pass = R->Stack<int>(0xC);
+	if (pass == 1 || pass == 3) // Background or combined render
+		LightConv_BeforeBackground(R->Stack<bool>(0x8));
+
 	using namespace DrawTimerTemp;
 	AdjustLocation = false;
 	IsPercentage = false;

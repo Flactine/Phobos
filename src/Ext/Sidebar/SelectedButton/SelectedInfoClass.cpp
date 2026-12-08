@@ -15,6 +15,11 @@ SelectedInfoClass SelectedInfoClass::Instance;
 
 namespace
 {
+	bool UseObserverFooter(bool hasSelection)
+	{
+		return !hasSelection && (Game::ObserverMode || HouseClass::IsCurrentPlayerObserver());
+	}
+
 	UniqueGamePtr<BSurface> MakeFooterSkin(BSurface& panel, int extraWidth)
 	{
 		constexpr int footerHeight = SelectedInfoClass::FooterHeight;
@@ -311,7 +316,6 @@ void SelectedInfoClass::InitIO()
 	}
 
 	this->ShouldUpdate = true;
-	this->ObserverFooterOnly = Game::ObserverMode || HouseClass::IsCurrentPlayerObserver();
 	this->MaxCameo = std::min(Phobos::Config::SelectedDisplay_MaxCameo, (DSurface::Composite->GetWidth() - 150) / 60);
 
 	for (int i = this->GetMaxCameo(); i < 20; ++i)
@@ -319,14 +323,19 @@ void SelectedInfoClass::InitIO()
 		if (const auto& pButton = this->Cameos[i])
 			pButton->Disabled = true;
 	}
-	if (this->ObserverFooterOnly)
+	if (UseObserverFooter(this->ObtainSelect))
 		this->UpdateVisible();
 }
 
 void SelectedInfoClass::SwitchExpand()
 {
-	if (Game::ObserverMode || HouseClass::IsCurrentPlayerObserver()
-		|| !Phobos::Config::SelectedDisplay_Enable)
+	if (!Phobos::Config::SelectedDisplay_Enable)
+		return;
+
+	if (this->ShouldUpdate)
+		this->UpdateSelected();
+
+	if (this->ObserverFooterOnly)
 		return;
 
 	Phobos::Config::SelectedDisplay_Expand = !Phobos::Config::SelectedDisplay_Expand;
@@ -348,11 +357,17 @@ void SelectedInfoClass::SwitchVisible()
 void SelectedInfoClass::UpdateVisible()
 {
 	const bool enable = Phobos::Config::SelectedDisplay_Enable;
-	const bool observer = this->ObserverFooterOnly;
-	auto disabled = observer || !enable || !this->SingleSelect || !this->ObtainSelect;
+	const bool footerOnly = UseObserverFooter(this->ObtainSelect);
+	if (this->ObserverFooterOnly != footerOnly)
+	{
+		this->ObserverFooterOnly = footerOnly;
+		this->IsHovering = false;
+	}
+
+	auto disabled = !enable || !this->SingleSelect || !this->ObtainSelect;
 
 	if (const auto& pButton = this->MainColumn)
-		pButton->Disabled = observer || (disabled && (!enable || !this->SingleSelect || (!this->PanelSkin && !this->IdleEmblem)));
+		pButton->Disabled = footerOnly || (disabled && (!enable || !this->SingleSelect || (!this->PanelSkin && !this->IdleEmblem)));
 
 	if (const auto& pButton = this->PushButton)
 		pButton->Disabled = disabled;
@@ -372,14 +387,12 @@ void SelectedInfoClass::UpdateVisible()
 	if (const auto& pButton = this->InfoIconS)
 		pButton->Disabled = disabled;
 
-	disabled = observer || !enable || this->SingleSelect;
+	disabled = !enable || this->SingleSelect;
 	int size = this->CurrentSelectCameo.size();
 	int cameoCount = 0;
 
 	if (size == 1 || Phobos::Config::SelectedDisplay_Expand)
 		size = this->CurrentSelectTechno.size();
-	if (observer)
-		size = 0;
 
 	for (int i = 0; i < this->GetMaxCameo(); ++i)
 	{
@@ -402,8 +415,8 @@ void SelectedInfoClass::UpdateVisible()
 		cameoCount = size;
 	}
 
-	const bool compact = observer || this->SingleSelect;
-	const bool hasSkin = observer ? bool(this->CompactFooterSkin)
+	const bool compact = footerOnly || this->SingleSelect;
+	const bool hasSkin = footerOnly ? bool(this->CompactFooterSkin)
 		: (this->SingleSelect ? this->PanelSkin != nullptr : bool(this->MultiFooterSkin));
 	const int extra = hasSkin ? this->ExtraWidth : 0;
 	const int footerWidth = CompactFooterWidth + extra + (compact ? 0 : MultiControlsWidth);
@@ -497,22 +510,15 @@ void SelectedInfoClass::UpdateRecordCameo(const SelectRecordStruct& Record)
 
 void SelectedInfoClass::DrawInfo()
 {
-	const bool observer = Game::ObserverMode || HouseClass::IsCurrentPlayerObserver();
-	if (this->ObserverFooterOnly != observer)
-	{
-		this->ObserverFooterOnly = observer;
-		this->IsHovering = false;
-		this->ShouldUpdate = true;
+	const bool enabled = Phobos::Config::SelectedDisplay_Enable;
+	if (enabled && this->ShouldUpdate)
+		this->UpdateSelected();
+	else if (this->ObserverFooterOnly != UseObserverFooter(this->ObtainSelect))
 		this->UpdateVisible();
-	}
 
-	const bool drawAll = Phobos::Config::SelectedDisplay_Enable && !observer;
-
+	const bool drawAll = enabled && !this->ObserverFooterOnly;
 	if (drawAll)
 	{
-		if (this->ShouldUpdate)
-			this->UpdateSelected();
-
 		if (this->SingleSelect && this->MainColumn && (this->ObtainSelect || this->PanelSkin || this->IdleEmblem))
 			this->MainColumn->DrawInfo();
 

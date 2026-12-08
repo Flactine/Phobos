@@ -5,16 +5,20 @@
 #include "LightContribution.h"
 
 #include <CellClass.h>
+#include <FootClass.h>
 #include <GameOptionsClass.h>
 #include <LightSourceClass.h>
 #include <MapClass.h>
 #include <Phobos.h>
 #include <ScenarioClass.h>
+#include <Surface.h>
+#include <TacticalClass.h>
 #include <Unsorted.h>
 #include <Utilities/Debug.h>
 #include <Helpers/Macro.h>
 
 #include <bitset>
+#include <climits>
 #include <unordered_map>
 #include <vector>
 
@@ -69,6 +73,8 @@ namespace
 		unsigned LocalCells = 0;
 		unsigned AmbientCells = 0;
 		unsigned ConverterChanges = 0;
+		unsigned DirtyRegions = 0;
+		unsigned ClippedBatches = 0;
 		LONGLONG Ticks = 0;
 		DWORD Since = 0;
 	} Stats;
@@ -196,6 +202,85 @@ namespace
 		Stats.ConverterChanges += previous != cell->LightConvert;
 	}
 
+	// Dirty areas are walked by every native terrain pass. Keep a bounded
+	// list so separate lights need not repaint the space between them.
+	struct LightRedrawAreas
+	{
+		std::array<LTRBStruct, 4> Regions {};
+		size_t Count = 0;
+
+		void Add(RectangleStruct rect)
+		{
+			const auto& view = DSurface::ViewBounds;
+			const LTRBStruct box { std::max(0, rect.X), std::max(0, rect.Y),
+				std::min(view.Width, rect.X + rect.Width), std::min(view.Height, rect.Y + rect.Height) };
+			if (box.Left >= box.Right || box.Top >= box.Bottom)
+				return;
+			const auto area = [](const LTRBStruct& r) { return (r.Right - r.Left) * (r.Bottom - r.Top); };
+			int bestCost = INT_MAX;
+			size_t best = 0;
+			LTRBStruct bestUnion {};
+			for (size_t i = 0; i < Count; ++i)
+			{
+				const auto& r = Regions[i];
+				const LTRBStruct joined { std::min(r.Left, box.Left), std::min(r.Top, box.Top),
+					std::max(r.Right, box.Right), std::max(r.Bottom, box.Bottom) };
+				const int cost = area(joined) - area(r);
+				if (!cost)
+					return;
+				if (cost < bestCost)
+				{
+					best = i;
+					bestCost = cost;
+					bestUnion = joined;
+				}
+			}
+			if (Count < Regions.size() && bestCost > area(box))
+				Regions[Count++] = box;
+			else
+				Regions[best] = bestUnion;
+		}
+
+		void AddCell(CellClass* cell)
+		{
+			// Same three shape bounds as native CellClass::MarkForRedraw,
+			// including cliff extra art and bridge shadows, in surface space.
+			RectangleStruct rect {};
+			const auto addSurfaceRect = [&](RectangleStruct* r) {
+				Add({ r->X - DSurface::ViewBounds.X, r->Y - DSurface::ViewBounds.Y, r->Width, r->Height });
+			};
+			using TileBounds = RectangleStruct* (__thiscall*)(CellClass*, RectangleStruct*);
+			addSurfaceRect(reinterpret_cast<TileBounds>(0x47FF80)(cell, &rect));
+			if (cell->OverlayTypeIndex >= 0)
+			{
+				addSurfaceRect(cell->GetContainingRect(&rect));
+				addSurfaceRect(cell->ShapeRect(&rect));
+			}
+			// Static scenery is baked into the tile surface. Its sprite can
+			// extend far beyond the lit foundation. Object bounds are local.
+			for (auto object = cell->FirstObject; object; object = object->NextObject)
+			{
+				const auto kind = object->WhatAmI();
+				if (kind == AbstractType::Building || kind == AbstractType::Terrain)
+					Add(*object->GetRenderDimensions(&rect));
+			}
+		}
+
+		void Submit() const
+		{
+			const auto tactical = TacticalClass::Instance;
+			const auto pan = tactical->LastTacticalPos - tactical->TacticalPos;
+			for (size_t i = 0; i < Count; ++i)
+			{
+				const auto& r = Regions[i];
+				// Wipe_Depth adds this pan to pre-existing dirty areas. We
+				// projected using the current camera, so undo it on submission.
+				tactical->RegisterDirtyArea({ r.Left - pan.X, r.Top - pan.Y,
+					r.Right - r.Left, r.Bottom - r.Top }, true);
+			}
+		}
+	};
+
 	void ReportMeasurements()
 	{
 		const auto now = GetTickCount();
@@ -208,15 +293,15 @@ namespace
 			LARGE_INTEGER frequency {};
 			QueryPerformanceFrequency(&frequency);
 			const double batchMs = frequency.QuadPart ? 1000.0 * Stats.Ticks / frequency.QuadPart : 0.0;
-			Debug::Log("[Lighting] batches=%u sourceChecks=%u cellDeltas=%u localCells=%u ambientCells=%u paletteChanges=%u batchMs=%.2f\n",
+			Debug::Log("[Lighting] batches=%u sourceChecks=%u cellDeltas=%u localCells=%u ambientCells=%u paletteChanges=%u batchMs=%.2f dirtyRegions=%u offscreenBatches=%u\n",
 				Stats.Batches, Stats.SourcesRead, Stats.Deltas, Stats.LocalCells, Stats.AmbientCells,
-				Stats.ConverterChanges, batchMs);
+				Stats.ConverterChanges, batchMs, Stats.DirtyRegions, Stats.ClippedBatches);
 		}
 		Stats = {};
 		Stats.Since = now;
 	}
 
-	void BeforeDraw()
+	void BeforeDraw(bool fullRedraw)
 	{
 		if (!Phobos::Config::LightConvert_AutoFix || !Ready())
 			return;
@@ -228,16 +313,26 @@ namespace
 			QueryPerformanceCounter(&start);
 			SynchronizeSources(detail, Pending || CacheValid);
 			Pending = false;
+			LightRedrawAreas redraw;
+			bool touched = false;
 			for (const int index : DirtyCells)
 			{
 				if (const auto cell = MapClass::Instance.Cells.Items[index])
 				{
 					Refresh(cell, index);
+					if (!fullRedraw)
+					{
+						touched = true;
+						redraw.AddCell(cell);
+					}
 					++Stats.LocalCells;
 				}
 				Dirty.reset(index);
 			}
 			DirtyCells.clear();
+			redraw.Submit();
+			Stats.DirtyRegions += static_cast<unsigned>(redraw.Count);
+			Stats.ClippedBatches += touched && !redraw.Count;
 			QueryPerformanceCounter(&end);
 			Stats.Ticks += end.QuadPart - start.QuadPart;
 			++Stats.Batches;
@@ -249,13 +344,8 @@ namespace
 	{
 		if (!Phobos::Config::LightConvert_AutoFix || !Ready())
 			return false;
-		const bool first = !Pending;
 		Pending = true;
-		if (deferred || !Supported(ReadGeometry(light), ReadChannels(light)))
-			return false;
-		if (first)
-			MapClass::Instance.MarkNeedsRedraw(1);
-		return true;
+		return CacheValid && !deferred && Supported(ReadGeometry(light), ReadChannels(light));
 	}
 
 	DWORD Recalculate(DWORD after)
@@ -267,6 +357,11 @@ namespace
 			UpdateAmbientVersion();
 		return after;
 	}
+}
+
+void LightConv_BeforeBackground(bool fullRedraw)
+{
+	BeforeDraw(fullRedraw);
 }
 
 void LightConv_Reset()
@@ -315,10 +410,12 @@ DEFINE_HOOK(0x554B33, LightSourceClass_QueueLightingRefresh, 0xA)
 	return QueueLight(*light, deferred) ? 0x554D16 : 0;
 }
 
-// Retint has finished, and the tactical terrain/object passes are next.
-DEFINE_HOOK(0x6D4476, TacticalClass_FlushLightChanges, 0x7)
+// Retint can reactivate sources inside this same pass at 0x6D4455.
+// Catch these before Wipe_Depth consumes/translates dirty areas.
+DEFINE_HOOK(0x6D445D, TacticalClass_FlushLightChanges, 0x7)
 {
-	BeforeDraw();
+	if (Pending)
+		BeforeDraw(R->Stack<bool>(0x10C));
 	return 0;
 }
 

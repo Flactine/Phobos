@@ -19,6 +19,7 @@
 #include <Utilities/SavegameDef.h>
 #include <Utilities/Debug.h>
 #include <Utilities/TargetEnvironment.h>
+#include <Utilities/GeneralUtils.h>
 #include <algorithm>
 #include <cmath>
 
@@ -44,7 +45,7 @@ namespace
 	int Cursor = 0, Frame = -1, SaleFrame = -1;
 	unsigned AssaultReports = 0, OtherReports = 0;
 	bool Diagnostics = false;
-	std::vector<TechnoClass*> Controllers;
+	std::vector<TechnoClass*> RouteThreats;
 	int Now()
 	{
 		return Unsorted::CurrentFrame;
@@ -97,7 +98,7 @@ namespace
 		return error == FireError::ILLEGAL || error == FireError::CANT || error == FireError::AMMO ? nullptr
 																								   : w->WeaponType;
 	}
-	BuildingClass* Objective(FootClass* unit, HouseClass* enemy)
+	BuildingClass* Objective(FootClass* unit, HouseClass* enemy, const BuildingClass* exclude = nullptr)
 	{
 		if (!enemy)
 			return nullptr;
@@ -109,7 +110,7 @@ namespace
 		for (int i = 0; i < std::min(count, 24); ++i)
 		{
 			auto* b = buildings[(start + i) % count];
-			if (!Enemy(unit->Owner, b) || !b->DiscoveredByComputer || b->Owner != enemy || !Weapon(unit, b))
+			if (b == exclude || !Enemy(unit->Owner, b) || !b->DiscoveredByComputer || b->Owner != enemy || !Weapon(unit, b))
 				continue;
 			const int score = Dist(unit->GetMapCoords(), b->GetMapCoords());
 			if (score < best)
@@ -325,14 +326,68 @@ namespace
 		}
 		return !hasPath && SegmentDistance(at, goal, center) <= radius;
 	}
-	void AvoidControl(FootClass* u, TechnoExt* ext)
+	bool OccupiedPosition(BuildingClass* b)
 	{
-		if (u->GetTechnoType()->ImmuneToPsionics || u->IsMindControlled() || u->Transporter || u->Deactivated ||
+		return b && (b->Occupants.Count > 0 || (b->Type->Bunker && b->BunkerLinkedItem));
+	}
+
+	int __cdecl OccupantRange(BuildingClass* b, TechnoClass* victim, WeaponTypeClass* weapon)
+	{
+		if (!weapon->Projectile || !weapon->Projectile->AG || !weapon->Warhead
+			|| TargetEnvironment::RejectWeapon(b, victim, weapon, 0)
+			|| weapon->Damage * GeneralUtils::GetWarheadVersusArmor(weapon->Warhead, victim, victim->GetTechnoType()) <= 0)
+			return 0;
+		if (weapon->Range == -512) return 32768;
+		return WeaponTypeExt::GetRangeWithModifiers(weapon, b, weapon->Range)
+			+ b->GetOccupyRangeBonus() * Unsorted::LeptonsPerCell;
+	}
+
+	int RouteThreatRange(TechnoClass* c, BuildingClass* garrison, FootClass* victim)
+	{
+		if (garrison && garrison->Occupants.Count)
+		{
+			using Query = int (__cdecl*)(BuildingClass*, TechnoClass*, decltype(&OccupantRange));
+			static const auto query = []() -> Query {
+				const auto module = GetModuleHandleW(L"Kaleidoscope.dll");
+				if (!module) return nullptr;
+				auto proc = GetProcAddress(module, "Kaleidoscope_QueryGarrisonThreat");
+				if (!proc) proc = GetProcAddress(module, "_Kaleidoscope_QueryGarrisonThreat");
+				return reinterpret_cast<Query>(proc);
+			}();
+			if (query)
+			{
+				const int range = query(garrison, victim, OccupantRange);
+				if (range >= 0) return range;
+			}
+		}
+		auto* firer = garrison && garrison->Type->Bunker && garrison->BunkerLinkedItem
+			? garrison->BunkerLinkedItem : c;
+		auto* threat = Weapon(firer, victim);
+		if (!threat) return 0;
+		if (garrison) {
+			if (!threat->Projectile->AG || threat->Damage *
+				GeneralUtils::GetWarheadVersusArmor(threat->Warhead, victim, victim->GetTechnoType()) <= 0.0)
+				return 0;
+		}
+		else if (!threat->Warhead->MindControl) return 0;
+		const int range = WeaponTypeExt::GetRangeWithModifiers(threat, firer);
+		if (range < 0) return 32768;
+		if (firer != c) return range + RulesClass::Instance->BunkerWeaponRangeBonus * Unsorted::LeptonsPerCell;
+		return range + (garrison ? garrison->GetOccupyRangeBonus() * Unsorted::LeptonsPerCell : 0);
+	}
+
+	void ReviewRoute(FootClass* u, TechnoExt* ext)
+	{
+		if (u->IsMindControlled() || u->Transporter || u->Deactivated ||
 			!u->IsArmed() || AITaskRegistry::UnitHeld(u) || AICombatSupport::OwnsTeam(u->Team))
 			return;
 		auto* dest = u->Destination;
 		auto* target = abstract_cast<TechnoClass*>(u->Target);
 		const auto from = u->GetMapCoords();
+		if (ext->BypassUntil > Now() && target && target == ext->BypassTarget
+			&& u->CurrentMission == Mission::Attack && OccupiedPosition(abstract_cast<BuildingClass*>(target))
+			&& Enemy(u->Owner, target))
+			return;
 		if (ext->BypassUntil && u->CurrentMission != Mission::Move && u->QueuedMission != Mission::Move)
 		{
 			ext->BypassUntil = 0;
@@ -367,33 +422,53 @@ namespace
 		const double dx = goal.X - from.X, dy = goal.Y - from.Y;
 		const double length = std::max(1.0, std::hypot(dx, dy));
 		const unsigned start = unsigned(u->UniqueID) + unsigned(Now() / 15) * 7;
-		for (size_t i = 0; i < std::min<size_t>(Controllers.size(), 16); ++i)
+		for (size_t i = 0; i < std::min<size_t>(RouteThreats.size(), 16); ++i)
 		{
-			auto* c = Controllers[(start + i) % Controllers.size()];
-			if (!Live(c) || !c->CaptureManager || c->Deactivated)
+			auto* c = RouteThreats[(start + i) % RouteThreats.size()];
+			if (!Live(c) || c->Deactivated)
 				continue;
 			const auto center = c->GetMapCoords();
 			if (Dist(center, from) > 64 * 64 || !Enemy(u->Owner, c) || !c->DiscoveredByComputer ||
 				c->VisualCharacter(true, u->Owner) == VisualType::Hidden)
 				continue;
-			auto* control = Weapon(c, u);
-			if (!control || !control->Warhead || !control->Warhead->MindControl)
+			auto* building = abstract_cast<BuildingClass*>(c);
+			const bool garrison = OccupiedPosition(building) && !u->IsInAir() && !u->GetTechnoType()->Naval
+				&& (u->WhatAmI() == AbstractType::Infantry || u->WhatAmI() == AbstractType::Unit);
+			if (!garrison && (!Config.Avoid || !c->CaptureManager || u->GetTechnoType()->ImmuneToPsionics))
 				continue;
-			const int configuredRange = WeaponTypeExt::GetRangeWithModifiers(control, c);
-			const int range = configuredRange < 0 ? 32768 : configuredRange;
+			const int range = RouteThreatRange(c, garrison ? building : nullptr, u);
+			if (range <= 0) continue;
 			const double radius = range / 256.0 + 1;
 			if (std::hypot(center.X - from.X, center.Y - from.Y) > radius + 12 ||
 				!RouteExposed(u, goal, center, radius))
 				continue;
 			auto* own = Weapon(u, c);
 			const int ownRange = own ? WeaponTypeExt::GetRangeWithModifiers(own, u) : 0;
-			if (own && (ownRange < 0 || ownRange >= range))
+			if (own && (ownRange < 0 || (garrison ? ownRange > range : ownRange >= range))
+				&& (!garrison || (own->Projectile->AG && own->Damage *
+					GeneralUtils::GetWarheadVersusArmor(own->Warhead, c, c->GetTechnoType()) > 0.0)))
 			{
 				if (u->Target != c)
+				{
 					Attack(u, c);
+					if (garrison) Trace("engage-garrison", u->Owner, u);
+				}
+				if (garrison) {
+					ext->BypassTarget = c;
+					ext->BypassUntil = Now() + 60;
+				}
 				return;
 			}
 			const int sign = (u->UniqueID & 1) ? 1 : -1;
+			// If the original order was to storm the garrison itself, resuming
+			// that order at the flank would send short-range units straight back in.
+			const bool storming = garrison && (target == c || (!target && goal == center));
+			auto* resume = storming ? Objective(u, Opponent(u->Owner), building) : target;
+			const auto rememberGoal = [&](CellStruct waypoint) {
+				ext->BypassTarget = resume;
+				ext->BypassGoal = storming ? (resume ? resume->GetMapCoords() : waypoint) : goal;
+				ext->BypassCell = waypoint;
+			};
 			for (int side : {sign, -sign})
 			{
 				CellStruct at{short(std::lround(center.X - side * dy / length * (radius + 3))),
@@ -402,10 +477,9 @@ namespace
 					SegmentDistance(from, at, center) + 0.5 <
 						std::min(radius, std::hypot(from.X - center.X, from.Y - center.Y)))
 					continue;
-				ext->BypassTarget = target;
-				ext->BypassGoal = goal;
-				ext->BypassCell = at;
+				rememberGoal(at);
 				ext->BypassUntil = Now() + 120;
+				if (garrison) Trace("bypass-garrison", u->Owner, u);
 				u->SetTarget(nullptr);
 				u->SetDestination(MapClass::Instance.GetCellAt(at), true);
 				u->QueueMission(Mission::Move, true);
@@ -417,9 +491,7 @@ namespace
 									 short(std::lround(center.Y + (from.Y - center.Y) * (radius + 3) / away))};
 			if (Dist(from, retreat) > 2 && Walkable(u, retreat))
 			{
-				ext->BypassTarget = target;
-				ext->BypassGoal = goal;
-				ext->BypassCell = retreat;
+				rememberGoal(retreat);
 				ext->BypassUntil = Now() + 90;
 				u->SetTarget(nullptr);
 				u->SetDestination(MapClass::Instance.GetCellAt(retreat), true);
@@ -444,7 +516,11 @@ bool AIStrategy::CaptureBases(HouseClass* h)
 }
 bool AIStrategy::Detouring(FootClass* u)
 {
-	return Config.Avoid && TechnoExt::Fetch(u)->BypassUntil > Now() && Active(u->Owner);
+	const auto* ext = TechnoExt::Fetch(u);
+	if (ext->BypassUntil <= Now() || !Active(u->Owner)) return false;
+	if (u->CurrentMission == Mission::Move || u->QueuedMission == Mission::Move) return true;
+	return u->Target && u->Target == ext->BypassTarget && Enemy(u->Owner, ext->BypassTarget)
+		&& OccupiedPosition(abstract_cast<BuildingClass*>(ext->BypassTarget));
 }
 void AIStrategy::Damage(TechnoClass* t, TechnoClass* attacker, int damage)
 {
@@ -455,7 +531,7 @@ void AIStrategy::Damage(TechnoClass* t, TechnoClass* attacker, int damage)
 void AIStrategy::Tick()
 {
 	if (Frame == Now() || Phobos::IsLoadingSaveGame || !AITaskRegistry::Assisted() ||
-		(!Config.SellHealth && !Config.Assault && !Config.Avoid && !Config.Outposts))
+		SessionClass::IsCampaign())
 		return;
 	Frame = Now();
 	for (int i = 0; i < std::min(Config.Budget, TechnoClass::Array.Count); ++i)
@@ -465,9 +541,15 @@ void AIStrategy::Tick()
 		auto* t = TechnoClass::Array[Cursor++];
 		if (!Live(t))
 			continue;
-		if (Config.Avoid && t->CaptureManager &&
-			std::find(Controllers.begin(), Controllers.end(), t) == Controllers.end())
-			Controllers.push_back(t);
+		// Use the existing rolling scan and serialized threat list. No second map scan.
+		auto* structure = abstract_cast<BuildingClass*>(t);
+		if ((Config.Avoid && t->CaptureManager) || OccupiedPosition(structure))
+		{
+			if (std::find(RouteThreats.begin(), RouteThreats.end(), t) == RouteThreats.end())
+				RouteThreats.push_back(t);
+		}
+		else if (structure && (structure->Type->CanBeOccupied || structure->Type->Bunker))
+			std::erase(RouteThreats, t);
 		if (!Active(t->Owner))
 			continue;
 		auto* ext = TechnoExt::Fetch(t);
@@ -491,8 +573,8 @@ void AIStrategy::Tick()
 			}
 			if (Config.Outposts && !ext->RallyUntil && unit->QueuedMission == Mission::None)
 				AIBaseGrowth::GuardForwardYard(unit);
-			if (Config.Avoid && !Controllers.empty())
-				AvoidControl(unit, ext);
+			if (!RouteThreats.empty() || ext->BypassUntil)
+				ReviewRoute(unit, ext);
 		}
 	}
 }
@@ -784,26 +866,26 @@ void AIStrategy::LoadRules(CCINIClass* ini)
 }
 void AIStrategy::PointerGotInvalid(void* p, bool removed)
 {
-	if (removed && !Controllers.empty())
-		std::erase(Controllers, static_cast<TechnoClass*>(p));
+	if (removed && !RouteThreats.empty())
+		std::erase(RouteThreats, static_cast<TechnoClass*>(p));
 }
 void AIStrategy::Clear()
 {
 	Config = {};
 	Cursor = 0;
 	Frame = SaleFrame = -1;
-	Controllers.clear();
+	RouteThreats.clear();
 	AssaultReports = OtherReports = 0;
 	Diagnostics = false;
 }
 bool AIStrategy::SaveGlobals(PhobosStreamWriter& s)
 {
 	Config.Stream(s);
-	return s.Process(Cursor).Process(Controllers).Process(Diagnostics).Success();
+	return s.Process(Cursor).Process(RouteThreats).Process(Diagnostics).Success();
 }
 bool AIStrategy::LoadGlobals(PhobosStreamReader& s)
 {
 	Clear();
 	Config.Stream(s);
-	return s.Process(Cursor).Process(Controllers, true).Process(Diagnostics).Success();
+	return s.Process(Cursor).Process(RouteThreats, true).Process(Diagnostics).Success();
 }
