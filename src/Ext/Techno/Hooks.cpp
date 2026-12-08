@@ -674,6 +674,7 @@ static bool __fastcall TechnoClass_Limbo_Wrapper(TechnoClass* pThis)
 				requiresUpdateAnim = true;
 
 			attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Discard, expireWeapons);
+			attachEffect->PlayExpireAnim(ExpireWeaponCondition::Discard);
 			it = pExt->AttachedEffects.erase(it);
 		}
 		else

@@ -40,6 +40,15 @@ public:
 	void CreateAnim();
 	bool UpdateCumulativeAnim(int count);
 
+	// Plays ActiveAnim, or ActiveAnim.Cumulative if another active instance of the same
+	// type is already on the techno. Called only when the effect starts or restarts.
+	void PlayActiveAnim() const;
+
+	// Plays ExpireAnim if the effect ends for a reason matching ExpireAnim.TriggerOn.
+	// ignoreCumulativeOnlyOnce skips the ExpireAnim.CumulativeOnlyOnce instance-count
+	// check for callers that already resolved it (death).
+	void PlayExpireAnim(ExpireWeaponCondition condition, bool ignoreCumulativeOnlyOnce = false) const;
+
 	bool HasAnim() const
 	{
 		return this->Animation != nullptr;
@@ -115,6 +124,8 @@ private:
 	inline void CloakCheck();
 	void OnlineCheck();
 	void AnimCheck();
+	void CreateOneShotAnim(AnimTypeClass* pAnimType) const;
+	bool HasOtherActiveSameType() const;
 
 	static AttachEffectClass* CreateAndAttach(AttachEffectTypeClass* pType, TechnoClass* pTarget, TechnoTypeClass* pTargetType, std::vector<std::unique_ptr<AttachEffectClass>>& targetAEs, HouseClass* pInvokerHouse, TechnoClass* pInvoker,
 		AbstractClass* pSource, AEAttachParams const& attachInfo, bool selfOwned, bool& updateAnim, bool checkCumulative = true, bool passengerGranted = false);
@@ -149,6 +160,7 @@ private:
 	bool IsCloaked;
 	bool HasInitialized;
 	bool ShouldRefreshDuration;
+	bool ShouldPlayActiveAnim;
 	int LastDiscardCheckFrame;
 	bool LastDiscardCheckValue;
 	bool LastActiveStat;
