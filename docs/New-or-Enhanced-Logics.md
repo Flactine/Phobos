@@ -57,6 +57,11 @@ This page describes all the engine features that are either new and introduced b
     - `ExpireAnim.TriggerOn` accepts the same conditions as `ExpireWeapon.TriggerOn` and defaults to `expire`, meaning only natural expiration.
     - `ExpireAnim.CumulativeOnlyOnce`, if set to true, makes `Cumulative=true` effects play the animation only when the last active instance ends instead of once per instance.
   - Neither animation is played while the object is cloaked if the animation type has `DetachOnCloak=true`, matching `Animation`.
+  - `NextAttachEffect` attaches another AttachEffectType to the object when this effect ends. The chained effect is attached the same way a Warhead attaches effects: it uses its own `Duration`, does not recreate itself, and keeps the invoker, invoker house and source of the effect that chained it.
+    - `NextAttachEffect.DurationOverride` overrides the chained effect's `Duration` the same way `AttachEffect.DurationOverrides` does: positive values are a frame count, negative values keep the effect indefinitely, and `0` (the default) uses the chained effect's own `Duration`. The chained effect's `Duration.ApplyFirepowerMult` and `Duration.ApplyArmorMultOnTarget` still apply to the overridden value, and it is used for the duration comparison when the target already has the same non-cumulative type.
+    - `NextAttachEffect.TriggerOn` accepts the same conditions as `ExpireWeapon.TriggerOn` and defaults to `expire`. Carrier death never chains because the carrier is being removed, so `death` has no effect and `all` chains only on expire, remove and discard.
+    - `NextAttachEffect.CumulativeOnlyOnce`, if set to true, makes `Cumulative=true` effects chain only when the last active instance ends instead of once per instance.
+    - Chains are not checked for cycles: an effect may chain back to an earlier type, which repeats that cycle. Give chained effects a positive or negative `Duration`; `Duration=0` without a recreation delay re-chains once per frame.
   - Attached effect can fire off a weapon when expired / removed / object dies by setting `ExpireWeapon`.
     - `ExpireWeapon.TriggerOn` determines the exact conditions upon which the weapon is fired, defaults to `expire` which means only if the effect naturally expires.
     - `ExpireWeapon.CumulativeOnlyOnce`, if set to true, makes it so that `Cumulative=true` attached effects only detonate the weapon once period, instead of once per active instance. On `remove` and `expire` condition this means it will only detonate after last instance has expired or been removed.
@@ -175,6 +180,10 @@ ActiveAnim.Cumulative=                             ; AnimationType
 ExpireAnim=                                        ; AnimationType
 ExpireAnim.TriggerOn=expire                        ; List of expire weapon trigger condition enumeration (none|expire|remove|death|discard|all)
 ExpireAnim.CumulativeOnlyOnce=false                ; boolean
+NextAttachEffect=                                  ; AttachEffectType
+NextAttachEffect.DurationOverride=0                ; integer - overrides the chained effect's Duration, 0 uses its own
+NextAttachEffect.TriggerOn=expire                  ; List of expire weapon trigger condition enumeration (none|expire|remove|death|discard|all)
+NextAttachEffect.CumulativeOnlyOnce=false          ; boolean
 ExpireWeapon=                                      ; WeaponType
 ExpireWeapon.TriggerOn=expire                      ; List of expire weapon trigger condition enumeration (none|expire|remove|death|discard|all)
 ExpireWeapon.CumulativeOnlyOnce=false              ; boolean

@@ -2,6 +2,10 @@
 
 This page lists the history of changes across stable Phobos releases and also all the stuff that requires modders to change something in their mods to accommodate.
 
+## Mix-ECpack AE chaining
+
+- Added opt-in AttachEffectType `NextAttachEffect`, `NextAttachEffect.TriggerOn` and `NextAttachEffect.CumulativeOnlyOnce`. When an effect ends for a matching reason, the carrier immediately gains the configured next effect, attached like a Warhead effect with its own duration and the original invoker and source. Conditions and the cumulative-play-once rule follow `ExpireWeapon`; carrier death does not chain. Private save layout advances to 0x17000000, requiring a new game.
+
 ## Mix-ECpack AE activation and expiry animations
 
 - Added opt-in AttachEffectType `ActiveAnim`, `ActiveAnim.Cumulative`, `ExpireAnim`, `ExpireAnim.TriggerOn` and `ExpireAnim.CumulativeOnlyOnce`. Both animations are one-shot: they play only when the effect starts or ends, not while it stays active. The cumulative variant of `ActiveAnim` distinguishes a first acquisition from an added stack. Expiry conditions and the cumulative-play-once rule follow `ExpireWeapon`. Private save layout advances to 0x16000000, requiring a new game.

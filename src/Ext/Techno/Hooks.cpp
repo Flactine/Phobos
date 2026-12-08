@@ -645,6 +645,7 @@ static bool __fastcall TechnoClass_Limbo_Wrapper(TechnoClass* pThis)
 	bool requiresUpdateAnim = false;
 	std::vector<std::unique_ptr<AttachEffectClass>>::iterator it;
 	std::vector<AEWeaponParams> expireWeapons;
+	std::vector<AENextParams> nextEffects;
 
 	for (it = pExt->AttachedEffects.begin(); it != pExt->AttachedEffects.end(); )
 	{
@@ -676,6 +677,7 @@ static bool __fastcall TechnoClass_Limbo_Wrapper(TechnoClass* pThis)
 
 			attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Discard, expireWeapons);
 			attachEffect->PlayExpireAnim(ExpireWeaponCondition::Discard);
+			attachEffect->AddNextAttachEffectParams(ExpireWeaponCondition::Discard, nextEffects);
 			it = pExt->AttachedEffects.erase(it);
 		}
 		else
@@ -695,6 +697,8 @@ static bool __fastcall TechnoClass_Limbo_Wrapper(TechnoClass* pThis)
 		pExt->OwnerObject()->MarkForRedraw();
 		pExt->UpdateTintValues();
 	}
+
+	AttachEffectClass::ApplyNextAttachEffects(pThis, nextEffects);
 
 	auto const coords = pThis->GetCoords();
 

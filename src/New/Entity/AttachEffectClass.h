@@ -49,6 +49,15 @@ public:
 	// check for callers that already resolved it (death).
 	void PlayExpireAnim(ExpireWeaponCondition condition, bool ignoreCumulativeOnlyOnce = false) const;
 
+	// Queues NextAttachEffect if this effect ends for a reason matching
+	// NextAttachEffect.TriggerOn. The queued effects must be attached by
+	// ApplyNextAttachEffects after the current removal loop has finished.
+	void AddNextAttachEffectParams(ExpireWeaponCondition condition, std::vector<AENextParams>& nextEffects) const;
+
+	// Attaches the effects queued by AddNextAttachEffectParams. Adding instances
+	// invalidates AttachedEffects iterators, so this must not run inside a removal loop.
+	static void ApplyNextAttachEffects(TechnoClass* pTarget, std::vector<AENextParams> const& nextEffects);
+
 	bool HasAnim() const
 	{
 		return this->Animation != nullptr;
