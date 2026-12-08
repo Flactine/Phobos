@@ -475,11 +475,21 @@ DEFINE_HOOK(0x702050, TechnoClass_ReceiveDamage_AttachEffectExpireWeapon, 0x6)
 
 	auto const pExt = TechnoExt::Fetch(pThis);
 	std::set<AttachEffectTypeClass*> cumulativeTypes;
+	std::set<AttachEffectTypeClass*> cumulativeAnimTypes;
 	std::vector<AEWeaponParams> expireWeapons;
 
 	for (auto const& attachEffect : pExt->AttachedEffects)
 	{
 		auto const pType = attachEffect->GetType();
+
+		if (pType->ExpireAnim && (pType->ExpireAnim_TriggerOn & ExpireWeaponCondition::Death) != ExpireWeaponCondition::None
+			&& (!pType->Cumulative || !pType->ExpireAnim_CumulativeOnlyOnce || !cumulativeAnimTypes.contains(pType)))
+		{
+			if (pType->Cumulative && pType->ExpireAnim_CumulativeOnlyOnce)
+				cumulativeAnimTypes.insert(pType);
+
+			attachEffect->PlayExpireAnim(ExpireWeaponCondition::Death, true);
+		}
 
 		if (pType->ExpireWeapon && (pType->ExpireWeapon_TriggerOn & ExpireWeaponCondition::Death) != ExpireWeaponCondition::None)
 		{

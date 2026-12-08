@@ -158,6 +158,12 @@ void AttachEffectTypeClass::LoadFromINI(CCINIClass* pINI)
 	this->Animation_UseInvokerAsOwner.Read(exINI, pSection, "Animation.UseInvokerAsOwner");
 	this->Animation_HideIfAttachedWith.Read(exINI, pSection, "Animation.HideIfAttachedWith");
 
+	this->ActiveAnim.Read(exINI, pSection, "ActiveAnim");
+	this->ActiveAnim_Cumulative.Read(exINI, pSection, "ActiveAnim.Cumulative");
+	this->ExpireAnim.Read(exINI, pSection, "ExpireAnim");
+	this->ExpireAnim_TriggerOn.Read(exINI, pSection, "ExpireAnim.TriggerOn");
+	this->ExpireAnim_CumulativeOnlyOnce.Read(exINI, pSection, "ExpireAnim.CumulativeOnlyOnce");
+
 	this->ExpireWeapon.Read<true>(exINI, pSection, "ExpireWeapon");
 	this->ExpireWeapon_TriggerOn.Read(exINI, pSection, "ExpireWeapon.TriggerOn");
 	this->ExpireWeapon_CumulativeOnlyOnce.Read(exINI, pSection, "ExpireWeapon.CumulativeOnlyOnce");
@@ -367,6 +373,11 @@ void AttachEffectTypeClass::Serialize(T& Stm)
 		.Process(this->Animation_TemporalAction)
 		.Process(this->Animation_UseInvokerAsOwner)
 		.Process(this->Animation_HideIfAttachedWith)
+		.Process(this->ActiveAnim)
+		.Process(this->ActiveAnim_Cumulative)
+		.Process(this->ExpireAnim)
+		.Process(this->ExpireAnim_TriggerOn)
+		.Process(this->ExpireAnim_CumulativeOnlyOnce)
 		.Process(this->ExpireWeapon)
 		.Process(this->ExpireWeapon_TriggerOn)
 		.Process(this->ExpireWeapon_CumulativeOnlyOnce)

@@ -1274,11 +1274,20 @@ void TechnoExt::UpdateAttachEffects()
 				cumulativeAnimTypes.insert(pType);
 
 			if (lostPassenger)
+			{
 				attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Remove, expireWeapons);
+				attachEffect->PlayExpireAnim(ExpireWeaponCondition::Remove);
+			}
 			else if (hasExpired)
+			{
 				attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Expire, expireWeapons);
+				attachEffect->PlayExpireAnim(ExpireWeaponCondition::Expire);
+			}
 			else if (shouldDiscard)
+			{
 				attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Discard, expireWeapons);
+				attachEffect->PlayExpireAnim(ExpireWeaponCondition::Discard);
+			}
 
 			if (!lostPassenger && shouldDiscard && attachEffect->ResetIfRecreatable())
 			{
@@ -1367,6 +1376,7 @@ void TechnoExt::UpdateSelfOwnedAttachEffects()
 				requiresAnimUpdate = true;
 
 			attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Expire, expireWeapons);
+			attachEffect->PlayExpireAnim(ExpireWeaponCondition::Expire);
 			it = this->AttachedEffects.erase(it);
 		}
 		else
