@@ -33,6 +33,7 @@ AttachEffectClass::AttachEffectClass()
 	, Duration { 0 }
 	, CurrentDelay { 0 }
 	, ShouldRefreshDuration { false }
+	, ShouldPlayActiveAnim { false }
 	, HasCumulativeAnim { false }
 	, ShouldBeDiscarded { false }
 	, ShouldRecalculateStats { false }
@@ -63,6 +64,7 @@ AttachEffectClass::AttachEffectClass(AttachEffectTypeClass* pType, TechnoClass* 
 	, LastActiveStat { true }
 	, LaserTrail { nullptr }
 	, ShouldRefreshDuration { false }
+	, ShouldPlayActiveAnim { false }
 	, HasCumulativeAnim { false }
 	, ShouldBeDiscarded { false }
 	, ShouldRecalculateStats { false }
@@ -433,6 +435,18 @@ void AttachEffectClass::AI()
 		}
 
 		AttachEffectTypeClass::HandleEvent(pTechno);
+
+		this->PlayActiveAnim();
+	}
+
+	if (this->ShouldPlayActiveAnim)
+	{
+		this->ShouldPlayActiveAnim = false;
+
+		// An effect discarded right after being attached never became active; it plays
+		// the animation when the recreating refresh below brings it back instead.
+		if (this->CurrentDelay <= 0 && !this->ShouldRefreshDuration)
+			this->PlayActiveAnim();
 	}
 
 	if (this->CurrentDelay > 0)
@@ -466,6 +480,8 @@ void AttachEffectClass::AI()
 			}
 
 			AttachEffectTypeClass::HandleEvent(pTechno);
+
+			this->PlayActiveAnim();
 		}
 
 		return;
@@ -708,6 +724,68 @@ void AttachEffectClass::CreateAnim()
 		if (pType->RequiresAnimUpdate)
 			this->ShouldUpdateAnim = true;
 	}
+}
+
+void AttachEffectClass::PlayActiveAnim() const
+{
+	const auto pType = this->Type;
+
+	if (!pType)
+		return;
+
+	// A cumulative stack added while the same type is already active plays the
+	// stacking animation instead of the first-acquisition one.
+	this->CreateOneShotAnim(pType->Cumulative && this->HasOtherActiveSameType()
+		? pType->ActiveAnim_Cumulative
+		: pType->ActiveAnim);
+}
+
+void AttachEffectClass::PlayExpireAnim(ExpireWeaponCondition condition, bool ignoreCumulativeOnlyOnce) const
+{
+	const auto pType = this->Type;
+
+	if (!pType || !pType->ExpireAnim || (pType->ExpireAnim_TriggerOn & condition) == ExpireWeaponCondition::None)
+		return;
+
+	// Mirrors ExpireWeapon.CumulativeOnlyOnce: a cumulative type only plays the
+	// animation once, when the last active instance of it ends.
+	if (!ignoreCumulativeOnlyOnce && pType->Cumulative && pType->ExpireAnim_CumulativeOnlyOnce && this->HasOtherActiveSameType())
+		return;
+
+	this->CreateOneShotAnim(pType->ExpireAnim);
+}
+
+bool AttachEffectClass::HasOtherActiveSameType() const
+{
+	if (!this->Techno)
+		return false;
+
+	for (const auto& attachEffect : TechnoExt::Fetch(this->Techno)->AttachedEffects)
+	{
+		if (attachEffect.get() != this && attachEffect->GetType() == this->Type && attachEffect->IsActive())
+			return true;
+	}
+
+	return false;
+}
+
+void AttachEffectClass::CreateOneShotAnim(AnimTypeClass* pAnimType) const
+{
+	const auto pTechno = this->Techno;
+
+	if (!pAnimType || !pTechno)
+		return;
+
+	// Kept consistent with CreateAnim(), which does not show attached animations on
+	// cloaked objects unless the animation type allows it.
+	if (AnimTypeExt::Fetch(pAnimType)->DetachOnCloak
+		&& (pTechno->CloakState == CloakState::Cloaked || pTechno->CloakState == CloakState::Cloaking))
+		return;
+
+	// Not bound to the techno as owner object so that it survives the techno's death.
+	const auto pAnim = GameCreate<AnimClass>(pAnimType, pTechno->Location);
+	AnimExt::SetAnimOwnerHouseKind(pAnim, pTechno->Owner, nullptr, false, true);
+	AnimExt::Fetch(pAnim)->SetInvoker(pTechno);
 }
 
 bool AttachEffectClass::UpdateCumulativeAnim(int count)
@@ -1274,6 +1352,12 @@ AttachEffectClass* AttachEffectClass::CreateAndAttach(AttachEffectTypeClass* pTy
 	if (!currentTypeCount && cumulative && pType->CumulativeAnimations.size() > 0)
 		pAE->HasCumulativeAnim = true;
 
+	// The effect starts immediately, so queue its activation animation for the next
+	// update, where the techno is guaranteed to have its final position.
+	// Effects waiting on InitialDelay queue it when the delay elapses in AI().
+	if (pAE->HasInitialized)
+		pAE->ShouldPlayActiveAnim = true;
+
 	updateAnim = true;
 
 	return pAE;
@@ -1422,6 +1506,7 @@ int AttachEffectClass::RemoveAllOfType(AttachEffectTypeClass* pType, TechnoClass
 		{
 			detachedCount++;
 			attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Remove, expireWeapons, stackCount != 1);
+			attachEffect->PlayExpireAnim(ExpireWeaponCondition::Remove);
 
 			if (pType->Cumulative && pType->CumulativeAnimations.size() > 0)
 				cumulativeAnimTypes.insert(pType);
@@ -1671,6 +1756,7 @@ bool AttachEffectClass::Serialize(T& Stm)
 		.Process(this->IsCloaked)
 		.Process(this->HasInitialized)
 		.Process(this->ShouldRefreshDuration)
+		.Process(this->ShouldPlayActiveAnim)
 		.Process(this->LastDiscardCheckFrame)
 		.Process(this->LastDiscardCheckValue)
 		.Process(this->HasCumulativeAnim)

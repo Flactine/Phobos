@@ -50,6 +50,13 @@ This page describes all the engine features that are either new and introduced b
       - `Animation.DrawOffsetN.RequiredTypes` contains list other AttachEffectTypes that need to be attached on the same techno as the current one for the draw offset rule to apply. Note that this does not currently work correctly together with `Animation.HideIfAttachedWith`, animations hidden by this may not cause drawing offset rules to be updated even if they should.
   - `CumulativeAnimations` can be used to declare a list of animations used for `Cumulative=true` types instead of `Animation`. An animation is picked from the list in order matching the number of active instances of the type on the object, with last listed animation used if number is higher than the number of listed animations. This animation is only displayed once and is transferred from the effect to another of same type (specifically one with longest remaining duration), if such exists, upon expiration or removal. Note that because `Cumulative.MaxCount` limits the number of effects of same type that can be applied this can cause animations to 'flicker' here as effects expire before new ones can be applied in some circumstances.
     - `CumulativeAnimations.RestartOnChange` determines if the animation playback is restarted when the type of animation changes, if not then playback resumes at frame at same position relative to the animation's length.
+  - `ActiveAnim` is a one-shot animation played when the effect starts on the object. It is not played when re-applying the effect only refreshes the duration of an existing instance.
+    - `ActiveAnim.Cumulative` is played instead when the effect type has `Cumulative=true` and another active instance of the same type is already attached, i.e. when a new stack is added on top of an existing one.
+    - The animation is played again when the effect becomes active again after its own delay or after being recreated by `AttachEffect.RecreationDelays`.
+  - `ExpireAnim` is a one-shot animation played when the effect ends on the object.
+    - `ExpireAnim.TriggerOn` accepts the same conditions as `ExpireWeapon.TriggerOn` and defaults to `expire`, meaning only natural expiration.
+    - `ExpireAnim.CumulativeOnlyOnce`, if set to true, makes `Cumulative=true` effects play the animation only when the last active instance ends instead of once per instance.
+  - Neither animation is played while the object is cloaked if the animation type has `DetachOnCloak=true`, matching `Animation`.
   - Attached effect can fire off a weapon when expired / removed / object dies by setting `ExpireWeapon`.
     - `ExpireWeapon.TriggerOn` determines the exact conditions upon which the weapon is fired, defaults to `expire` which means only if the effect naturally expires.
     - `ExpireWeapon.CumulativeOnlyOnce`, if set to true, makes it so that `Cumulative=true` attached effects only detonate the weapon once period, instead of once per active instance. On `remove` and `expire` condition this means it will only detonate after last instance has expired or been removed.
@@ -163,6 +170,11 @@ Animation.DrawOffsetN=0,0                          ; X,Y, pixels relative to def
 Animation.DrawOffsetN.RequiredTypes=               ; List of AttachEffectTypes
 CumulativeAnimations=                              ; List of AnimationTypes
 CumulativeAnimations.RestartOnChange=true          ; boolean
+ActiveAnim=                                        ; AnimationType
+ActiveAnim.Cumulative=                             ; AnimationType
+ExpireAnim=                                        ; AnimationType
+ExpireAnim.TriggerOn=expire                        ; List of expire weapon trigger condition enumeration (none|expire|remove|death|discard|all)
+ExpireAnim.CumulativeOnlyOnce=false                ; boolean
 ExpireWeapon=                                      ; WeaponType
 ExpireWeapon.TriggerOn=expire                      ; List of expire weapon trigger condition enumeration (none|expire|remove|death|discard|all)
 ExpireWeapon.CumulativeOnlyOnce=false              ; boolean

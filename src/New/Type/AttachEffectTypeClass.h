@@ -34,7 +34,7 @@ enum class DiscardCondition : unsigned int
 
 MAKE_ENUM_FLAGS(DiscardCondition);
 
-// AE expire weapon condition
+// AE end-of-effect condition. Shared by ExpireWeapon.TriggerOn and ExpireAnim.TriggerOn.
 enum class ExpireWeaponCondition : unsigned char
 {
 	None = 0x0,
@@ -96,6 +96,11 @@ public:
 	Valueable<AttachedAnimFlag> Animation_TemporalAction;
 	Valueable<bool> Animation_UseInvokerAsOwner;
 	ValueableVector<AttachEffectTypeClass*> Animation_HideIfAttachedWith;
+	Valueable<AnimTypeClass*> ActiveAnim;
+	Valueable<AnimTypeClass*> ActiveAnim_Cumulative;
+	Valueable<AnimTypeClass*> ExpireAnim;
+	Valueable<ExpireWeaponCondition> ExpireAnim_TriggerOn;
+	Valueable<bool> ExpireAnim_CumulativeOnlyOnce;
 	Valueable<WeaponTypeClass*> ExpireWeapon;
 	Valueable<ExpireWeaponCondition> ExpireWeapon_TriggerOn;
 	Valueable<bool> ExpireWeapon_CumulativeOnlyOnce;
@@ -206,6 +211,11 @@ public:
 		, Animation_TemporalAction { AttachedAnimFlag::None }
 		, Animation_UseInvokerAsOwner { false }
 		, Animation_HideIfAttachedWith {}
+		, ActiveAnim {}
+		, ActiveAnim_Cumulative {}
+		, ExpireAnim {}
+		, ExpireAnim_TriggerOn { ExpireWeaponCondition::Expire }
+		, ExpireAnim_CumulativeOnlyOnce { false }
 		, ExpireWeapon {}
 		, ExpireWeapon_TriggerOn { ExpireWeaponCondition::Expire }
 		, ExpireWeapon_CumulativeOnlyOnce { false }
