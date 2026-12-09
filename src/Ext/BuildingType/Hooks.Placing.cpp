@@ -394,10 +394,10 @@ DEFINE_HOOK(0x5684B1, MapClass_PlaceDown_BuildableUponTypes, 0x6)
 	if (pPlaceObject->WhatAmI() == AbstractType::Building)
 	{
 		// Forced placement can bypass the buildability check. Remove the terrain
-		// so both multi-cell objects do not have to share a cell's list tail (上游 #2514)。
-		if (auto const pTerrain = TerrainTypeExt::FindCustomFoundationTerrain(pCell, pPlaceObject->OnBridge))
+		// so both multi-cell objects do not have to share a cell's list tail.
+		if (auto const pTerrainCustom = TerrainTypeExt::FindCustomFoundationTerrain(pCell, pPlaceObject->OnBridge))
 		{
-			TerrainTypeExt::Remove(pTerrain);
+			TerrainTypeExt::Remove(pTerrainCustom);
 		}
 		else
 		{

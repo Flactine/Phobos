@@ -36,6 +36,7 @@ public:
 	Nullable<InfantryTypeClass*> Crew;
 
 	Nullable<AffectedHouse> RevealHouses;
+	Nullable<AffectedHouse> DisguiseBlinkingVisibility;
 
 	Valueable<bool> Academy_AllowCountryFilter;
 
@@ -48,6 +49,7 @@ public:
 		, AttachEffects_AttachOnOwnerChange {}
 		, Crew {}
 		, RevealHouses {}
+		, DisguiseBlinkingVisibility {}
 		, Academy_AllowCountryFilter { false }
 	{ }
 

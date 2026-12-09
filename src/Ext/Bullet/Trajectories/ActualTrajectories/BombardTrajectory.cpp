@@ -336,7 +336,7 @@ CoordStruct BombardTrajectory::CalculateBulletLeadTime()
 
 	if (pType->LeadTimeCalculate.Get(false))
 	{
-		if (const auto pTarget = pBullet->Target)
+		if (const auto pTarget = abstract_cast<FootClass*>(pBullet->Target))
 		{
 			const auto target = pTarget->GetCoords();
 			const auto& source = pBullet->Location;
@@ -411,7 +411,7 @@ bool BombardTrajectory::BulletVelocityChange()
 			this->RemainingDistance = 1;
 			const auto pBullet = this->Bullet;
 			const auto pType = this->Type;
-			const auto pTarget = pBullet->Target;
+			const auto pTarget = abstract_cast<FootClass*>(pBullet->Target);
 			auto middleLocation = CoordStruct::Empty;
 
 			if (!pType->FreeFallOnTarget)
@@ -463,7 +463,7 @@ bool BombardTrajectory::BulletVelocityChange()
 		else if (this->RemainingDistance < this->MovingSpeed)
 		{
 			this->ToFalling = true;
-			const auto pTarget = this->Bullet->Target;
+			const auto pTarget = abstract_cast<FootClass*>(this->Bullet->Target);
 
 			if (this->Type->LeadTimeCalculate.Get(false) && pTarget)
 				this->LastTargetCoord = pTarget->GetCoords();

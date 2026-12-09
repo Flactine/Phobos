@@ -420,6 +420,7 @@ This page lists all the individual contributions to the project by their author.
   - Allow Reveal Crate to take effect when picking up by another player controlled house in campaign
   - Misc code refactor & maintenance, CN doc fixes, bugfixes
   - Show game time
+  - Fix mission music not remembered on load from retry dialog
 - **FlyStar**:
   - Campaign load screen PCX support
   - New condition for automatic self-destruction logic when TechnoTypes exist/don't exist
@@ -477,6 +478,7 @@ This page lists all the individual contributions to the project by their author.
   - Ares' Chrono Prisons / Abductors Expansion
   - Fix an issue where vehicles affected by warheads with `IsLocomotor=yes` would have their effects interrupted when deactivated or reactivated
   - Fix an issue where Engineers and Spies might not be able to enter target buildings properly when executing vanilla's attack script
+  - Fix incorrect lighting after loading a saved game
 - **NetsuNegi**:
   - Forbidding parallel AI queues by type
   - Jumpjet crash speed fix when crashing onto building
@@ -615,6 +617,7 @@ This page lists all the individual contributions to the project by their author.
   - Fix the bug that crashing or sinking unit can be recruit into taskforce team
   - Fix the bug where passengers created by `InitialPayload` fail to participate in the transport squad reachability check
   - Fix the bug that techno cannot use correct palette when disguise as terrain or overlay
+  - Fix the bug that `IsLocomotor` warhead won't consider deploying units or moving jumpjet units on detonation
 - **Apollo** - Translucent SHP drawing patches
 - **ststl**:
   - Customizable `ShowTimer` priority of superweapons
@@ -832,6 +835,8 @@ This page lists all the individual contributions to the project by their author.
   - Fix a bug where a refactor of the fix for building laser weapon parameter reading accidentally caused `LaserThickness` of `IsHouseColor` lasers to become ineffective
   - Fix a bug where an error in Attacking Allies customization at the weapon level broke vanilla behavior that lets weapons with `Sonic` warheads get an attack cursor on parasitized friendly units
   - Allow TerrainType to use `Foundation=Custom`
+  - Fix a crash caused by incorrect processing order when a `Gunner` unit fires an `Abductor` weapon with a `Temporal` warhead
+  - Fix buildings mind-controlled by the `123 Mind Control Base of...` trigger action reverting to their original owner when undeployed and crashing when deployed again
 - **Ollerus**:
   - Build limit group enhancement
   - Customizable rocker amplitude
@@ -869,6 +874,7 @@ This page lists all the individual contributions to the project by their author.
   - Fix several shield respawn/self heal issues
   - Country-based attached effects
   - Allow repair and sell mode to be always toggleable instead of relying on the presence of `Insignificant=no` buildings
+  - Fix wrong house check of `DisguiseBlinkingVisibility` and animation's `VisibleTo`
 - **NaotoYuuki** - Vertical & meteor trajectory projectile prototypes
 - **handama**:
   - AI script action to `16005 Jump Back To Previous Script`
@@ -1072,3 +1078,5 @@ This page lists all the individual contributions to the project by their author.
 - **凌风之云awa** - Opt-in AI warhead retaliation control and War of Dawn VenusSpecial integration, preserving source attribution; verified VenusSpecial evidence and removed temporary diagnostics.
 
 - **凌风之云awa** - Bounded AE taunt auras using Phobos warhead targeting and active AE markers.
+- **GreyVacuum** - Fix the save list of the "Load Game" dialog opened from the mission-failure retry dialog being misplaced because its position was calculated in screen coordinates instead of the dialog's client coordinates
+- **TTopoo** - Fix zero damage to elevated deployed infantry when using Ares

@@ -1,4 +1,6 @@
 ﻿#pragma once
+
+class HouseExt;
 #include <Ext/TechnoType/Body.h>
 #include <Utilities/Container.h>
 #include <Utilities/TemplateDef.h>
@@ -472,5 +474,8 @@ public:
 	static bool BuildLimboBuilding(BuildingClass* pBuilding);
 	static void CreateLimboBuilding(BuildingClass* pBuilding, BuildingTypeClass* pType, HouseClass* pOwner, int ID);
 	static bool DeleteLimboBuilding(BuildingClass* pBuilding, int ID);
+	static void UpdateAcademy(HouseExt* pHouseExt, BuildingClass* pAcademy, bool added);
+	static void ApplyAcademy(TechnoClass* const pTechno, AbstractType const considerAs);
+	static void SetOriginVeterancy(TechnoClass* pTechno);
 };
 

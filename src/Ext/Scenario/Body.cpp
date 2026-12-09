@@ -225,6 +225,7 @@ void ScenarioExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
 {
 	Extension<ScenarioClass>::LoadFromStream(Stm);
 	this->Serialize(Stm);
+	this->PendingLighting = ScenarioLightingState::Load(Stm);
 }
 
 void ScenarioExt::ExtData::SaveToStream(PhobosStreamWriter& Stm)
@@ -233,6 +234,7 @@ void ScenarioExt::ExtData::SaveToStream(PhobosStreamWriter& Stm)
 
 	Extension<ScenarioClass>::SaveToStream(Stm);
 	this->Serialize(Stm);
+	ScenarioLightingState::Save(Stm);
 }
 
 // =============================
