@@ -164,6 +164,11 @@ void AttachEffectTypeClass::LoadFromINI(CCINIClass* pINI)
 	this->ExpireAnim_TriggerOn.Read(exINI, pSection, "ExpireAnim.TriggerOn");
 	this->ExpireAnim_CumulativeOnlyOnce.Read(exINI, pSection, "ExpireAnim.CumulativeOnlyOnce");
 
+	this->NextAttachEffect.Read(exINI, pSection, "NextAttachEffect");
+	this->NextAttachEffect_DurationOverride.Read(exINI, pSection, "NextAttachEffect.DurationOverride");
+	this->NextAttachEffect_TriggerOn.Read(exINI, pSection, "NextAttachEffect.TriggerOn");
+	this->NextAttachEffect_CumulativeOnlyOnce.Read(exINI, pSection, "NextAttachEffect.CumulativeOnlyOnce");
+
 	this->ExpireWeapon.Read<true>(exINI, pSection, "ExpireWeapon");
 	this->ExpireWeapon_TriggerOn.Read(exINI, pSection, "ExpireWeapon.TriggerOn");
 	this->ExpireWeapon_CumulativeOnlyOnce.Read(exINI, pSection, "ExpireWeapon.CumulativeOnlyOnce");
@@ -378,6 +383,10 @@ void AttachEffectTypeClass::Serialize(T& Stm)
 		.Process(this->ExpireAnim)
 		.Process(this->ExpireAnim_TriggerOn)
 		.Process(this->ExpireAnim_CumulativeOnlyOnce)
+		.Process(this->NextAttachEffect)
+		.Process(this->NextAttachEffect_DurationOverride)
+		.Process(this->NextAttachEffect_TriggerOn)
+		.Process(this->NextAttachEffect_CumulativeOnlyOnce)
 		.Process(this->ExpireWeapon)
 		.Process(this->ExpireWeapon_TriggerOn)
 		.Process(this->ExpireWeapon_CumulativeOnlyOnce)
