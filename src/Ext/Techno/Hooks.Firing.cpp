@@ -3,6 +3,7 @@
 #include <Ext/Bullet/Body.h>
 #include <Ext/Infantry/Body.h>
 #include <Ext/Rules/Body.h>
+#include <Ext/SWType/AirCluster.h>
 #include <Ext/Unit/Body.h>
 #include <Ext/WarheadType/Body.h>
 #include <Ext/WeaponType/Body.h>
@@ -1007,6 +1008,12 @@ DEFINE_HOOK(0x6FF660, TechnoClass_FireAt_LateLogic, 0x6)
 
 	auto const pExt = TechnoExt::Fetch(pThis);
 	const auto pTypeExt = pExt->TypeExtData;
+	if (pBullet && AirCluster::HasDispatchTraces())
+	{
+		const auto root = pExt->ParentAttachment ? TechnoExt::GetTopLevelParent(pThis) : pThis;
+		if (root->WhatAmI() == AbstractType::Aircraft)
+			AirCluster::TraceProjectile(root, pThis, pWeapon, pTarget);
+	}
 
 	// Interceptor.
 	if (const auto pInterceptorType = pTypeExt->InterceptorType.get())

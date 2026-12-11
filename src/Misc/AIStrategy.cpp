@@ -6,6 +6,7 @@
 #include <Ext/Team/Body.h>
 #include <Ext/Techno/Body.h>
 #include <Ext/WeaponType/Body.h>
+#include <AircraftClass.h>
 #include <BuildingClass.h>
 #include <InfantryClass.h>
 #include <UnitClass.h>
@@ -16,12 +17,14 @@
 #include <SessionClass.h>
 #include <CCINIClass.h>
 #include <ScriptClass.h>
+#include <TaskForceClass.h>
 #include <Utilities/SavegameDef.h>
 #include <Utilities/Debug.h>
 #include <Utilities/TargetEnvironment.h>
 #include <Utilities/GeneralUtils.h>
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace
 {
@@ -46,6 +49,8 @@ namespace
 	unsigned AssaultReports = 0, OtherReports = 0;
 	bool Diagnostics = false;
 	std::vector<TechnoClass*> RouteThreats;
+	std::unordered_set<const TechnoTypeClass*> AssaultRoster;
+	int RosterTaskForceCount = -1;
 	int Now()
 	{
 		return Unsorted::CurrentFrame;
@@ -76,8 +81,8 @@ namespace
 		if (Diagnostics && reports < 96)
 		{
 			++reports;
-			Debug::Log("[AIStrategy] phase=%s house=%d type=%s frame=%d\n", action, h->ArrayIndex,
-					   actor ? actor->GetTechnoType()->ID : "none", Now());
+			Debug::Log("[AIStrategy] phase=%s house=%d type=%s frame=%d unit=%u\n", action, h->ArrayIndex,
+					   actor ? actor->GetTechnoType()->ID : "none", Now(), actor ? actor->UniqueID : 0u);
 		}
 	}
 	int Dist(CellStruct a, CellStruct b)
@@ -140,13 +145,52 @@ namespace
 		return action == 0 || (action >= 10000 && action <= 10017) || action == 46;
 	}
 	bool Walkable(FootClass* unit, CellStruct at);
+	bool HasSortieMission(FootClass* unit, const TechnoExt* ext)
+	{
+		auto* root = ext->ParentAttachment ? TechnoExt::GetTopLevelParent(unit) : unit;
+		const auto aircraft = abstract_cast<AircraftClass*>(root);
+		return aircraft && (aircraft->Airstrike || aircraft->IsALoaner || aircraft->Type->Spawned);
+	}
+
+	bool AssaultEligible(FootClass* unit)
+	{
+		const auto type = unit->GetTechnoType();
+		if (!unit->IsArmed() || type->ResourceGatherer || type->Speed <= 0 || unit->SpawnOwner)
+			return false;
+		if (type->Ammo > 0 && unit->Ammo == 0
+			&& (unit->WhatAmI() == AbstractType::Aircraft || type->ConsideredAircraft))
+			return false;
+		if (const auto vehicle = abstract_cast<UnitClass*, true>(unit))
+		{
+			const auto& bases = RulesClass::Instance->BaseUnit;
+			if (vehicle->Type->Harvester || vehicle->Type->DeploysInto || vehicle->Passengers.NumPassengers
+				|| std::find(bases.begin(), bases.end(), vehicle->Type) != bases.end())
+				return false;
+		}
+		if (const auto infantry = abstract_cast<InfantryClass*, true>(unit); infantry && infantry->Type->Engineer)
+			return false;
+		if (RosterTaskForceCount != TaskForceClass::Array.Count)
+		{
+			AssaultRoster.clear();
+			for (const auto force : TaskForceClass::Array)
+			{
+				if (!force)
+					continue;
+				const auto count = std::clamp(force->CountEntries, 0, static_cast<int>(std::size(force->Entries)));
+				for (int i = 0; i < count; ++i)
+					if (const auto& entry = force->Entries[i]; entry.Type && entry.Amount > 0)
+						AssaultRoster.insert(entry.Type);
+			}
+			RosterTaskForceCount = TaskForceClass::Array.Count;
+		}
+		return AssaultRoster.contains(type);
+	}
+
 	void Assault(FootClass* u, TechnoExt* ext)
 	{
 		auto* house = u->Owner;
 		auto* enemy = Opponent(house);
-		if (!enemy || !house->Production || u->SpawnOwner || u->IsUnderEMP() || u->Transporter || u->Deactivated ||
-			u->BunkerLinkedItem || !u->IsArmed() || u->GetTechnoType()->ResourceGatherer ||
-			u->GetTechnoType()->Speed <= 0)
+		if (!enemy || !house->Production || u->IsUnderEMP() || u->Transporter || u->Deactivated || u->BunkerLinkedItem)
 			return;
 		// One distinct, synchronized offset per period and house. No global RNG consumption.
 		const int epoch = Now() / Config.Assault;
@@ -157,15 +201,9 @@ namespace
 		if (elapsed < 0 || elapsed > std::max(90, TechnoClass::Array.Count / Config.Budget + 2) ||
 			ext->AssaultEpoch == epoch)
 			return;
-		if (AITaskRegistry::UnitHeld(u) || AICombatSupport::OwnsTeam(u->Team))
+		if (!AssaultEligible(u) || AITaskRegistry::UnitHeld(u) || AICombatSupport::OwnsTeam(u->Team))
 			return;
 		if (u->Team && !u->Team->Type->IsBaseDefense && !AttackLine(u->Team))
-			return;
-		if (auto* vehicle = abstract_cast<UnitClass*, true>(u);
-			vehicle &&
-			(vehicle->Type->Harvester || vehicle->Type->DeploysInto || vehicle->Passengers.NumPassengers))
-			return;
-		if (auto* inf = abstract_cast<InfantryClass*, true>(u); inf && inf->Type->Engineer)
 			return;
 		auto* target = Objective(u, enemy);
 		if (!target && enemy->GetBaseCenter() == CellStruct::Empty)
@@ -174,7 +212,13 @@ namespace
 		if (u->Team && !u->Team->Type->IsBaseDefense)
 		{
 			if (target && !Enemy(house, abstract_cast<TechnoClass*>(u->Team->Focus)))
+			{
+				// A shared team focus also reaches members that were not mobilized.
+				for (auto* member = u->Team->FirstUnit; member; member = member->NextTeamMember)
+					if (Live(member) && (!AssaultEligible(member) || HasSortieMission(member, TechnoExt::Fetch(member))))
+						return;
 				AIRetarget::RedirectSupport(u->Team, target);
+			}
 			return;
 		}
 		if (u->Team)
@@ -388,31 +432,30 @@ namespace
 			&& u->CurrentMission == Mission::Attack && OccupiedPosition(abstract_cast<BuildingClass*>(target))
 			&& Enemy(u->Owner, target))
 			return;
-		if (ext->BypassUntil && u->CurrentMission != Mission::Move && u->QueuedMission != Mission::Move)
-		{
-			ext->BypassUntil = 0;
-			ext->BypassTarget = nullptr;
-		}
 		if (ext->BypassUntil)
 		{
-			if (Now() < ext->BypassUntil && dest && CellClass::Coord2Cell(dest->GetCoords()) == ext->BypassCell &&
-				Dist(from, ext->BypassCell) > 2)
+			const bool moving = u->CurrentMission == Mission::Move || u->QueuedMission == Mission::Move;
+			const bool detouring = moving && dest && dest->WhatAmI() == AbstractType::Cell
+				&& CellClass::Coord2Cell(dest->GetCoords()) == ext->BypassCell;
+			const bool arrived = !target && !dest && Dist(from, ext->BypassCell) <= 2;
+			if (detouring && Now() < ext->BypassUntil && from != ext->BypassCell)
 				return;
+			auto* resume = ext->BypassTarget;
 			ext->BypassUntil = 0;
-			if (!dest || CellClass::Coord2Cell(dest->GetCoords()) == ext->BypassCell)
+			ext->BypassTarget = nullptr;
+			if (detouring || arrived)
 			{
-				if (Enemy(u->Owner, ext->BypassTarget) && Weapon(u, ext->BypassTarget))
-				{
-					Attack(u, ext->BypassTarget);
-					target = ext->BypassTarget;
-					dest = nullptr;
-				}
+				if (Enemy(u->Owner, resume) && Weapon(u, resume))
+					Attack(u, resume);
 				else if (auto* cell = MapClass::Instance.TryGetCellAt(ext->BypassGoal))
 				{
 					u->SetDestination(cell, true);
 					u->QueueMission(Mission::Move, true);
-					dest = cell;
 				}
+				// The host must build the resumed path before RouteExposed reads
+				// PathDirections again. They can still describe the detour here.
+				Trace("bypass-resumed", u->Owner, u);
+				return;
 			}
 		}
 		if ((!target && !dest) || (u->CurrentMission != Mission::Attack && u->CurrentMission != Mission::Move &&
@@ -459,7 +502,9 @@ namespace
 				}
 				return;
 			}
-			const int sign = (u->UniqueID & 1) ? 1 : -1;
+			// Team members prefer the same flank, with the other flank as a fallback.
+			const unsigned group = u->Team ? u->Team->UniqueID : u->UniqueID;
+			const int sign = ((group ^ c->UniqueID) & 1u) ? 1 : -1;
 			// If the original order was to storm the garrison itself, resuming
 			// that order at the flank would send short-range units straight back in.
 			const bool storming = garrison && (target == c || (!target && goal == center));
@@ -560,6 +605,10 @@ void AIStrategy::Tick()
 		}
 		else if (auto* unit = abstract_cast<FootClass*>(t))
 		{
+			// Temporary sorties and the weapons mounted on them already have an owner
+			// for their mission. A field order can discard their scripted attack point.
+			if (HasSortieMission(unit, ext))
+				continue;
 			if (Config.Assault)
 				Assault(unit, ext);
 			if (Config.Outposts && ext->RallyUntil &&
@@ -620,7 +669,7 @@ bool AIStrategy::Mobilized(TeamClass* team)
 	{
 		ext->AssaultUntil = 0;
 		for (auto* u = team->FirstUnit; u; u = u->NextTeamMember)
-			if (Live(u) && u->Owner == team->Owner && TechnoExt::Fetch(u)->AssaultEpoch >= 0 &&
+			if (Live(u) && u->Owner == team->Owner && TechnoExt::Fetch(u)->AssaultEpoch >= 0 && AssaultEligible(u) &&
 				!AITaskRegistry::UnitHeld(u))
 			{
 				u->SetTarget(nullptr);
@@ -849,6 +898,8 @@ void AIStrategy::Raid(TeamClass* team, bool capture)
 }
 void AIStrategy::LoadRules(CCINIClass* ini)
 {
+	AssaultRoster.clear();
+	RosterTaskForceCount = -1;
 	auto boolean = [&](const char* key, bool& v) { v = ini->ReadBool("AI", key, v); };
 	boolean("AI.Strategy.BarracksFirst", Config.Opening);
 	boolean("AI.Strategy.ForwardBases", Config.Outposts);
@@ -875,6 +926,8 @@ void AIStrategy::Clear()
 	Cursor = 0;
 	Frame = SaleFrame = -1;
 	RouteThreats.clear();
+	AssaultRoster.clear();
+	RosterTaskForceCount = -1;
 	AssaultReports = OtherReports = 0;
 	Diagnostics = false;
 }

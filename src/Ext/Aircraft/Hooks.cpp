@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <map>
 #include <cstring>
+#include <string_view>
 
 #include <Ext/AircraftType/Body.h>
 #include <Ext/Anim/Body.h>
@@ -136,7 +137,7 @@ DEFINE_HOOK(0x418403, AircraftClass_Mission_Attack_FireAtTarget_BurstFix, 0x8)
 {
 	GET(AircraftClass*, pThis, ESI);
 
-	pThis->ShouldLoseAmmo = true;
+	pThis->ShouldLoseAmmo = pThis->Ammo > 0;
 
 	AircraftExt::FireWeapon(pThis, pThis->Target);
 
@@ -260,7 +261,9 @@ DEFINE_HOOK(0x418506, AircraftClass_Mission_Attack_Delay1B, 0x6)
 	GET(AircraftClass*, pThis, ESI);
 
 	pThis->IsLocked = true;
-	pThis->MissionStatus = pThis->Ammo > 0 ? (int)AirAttackStatus::PickAttackLocation : (int)AirAttackStatus::ReturnToBase;
+	pThis->MissionStatus = (pThis->Ammo > 0 || pThis->Ammo == -1)
+		? (int)AirAttackStatus::PickAttackLocation
+		: (int)AirAttackStatus::ReturnToBase;
 	R->EAX(GetDelay(pThis, false));
 
 	return 0x418539;
@@ -520,11 +523,176 @@ namespace
 		unsigned ParkFacing = 0;
 		int MaxParkXY = 0, ParkTurns = 0;
 		bool IdleReported = false;
+		bool TeamMoveReported = false;
+		bool RearmReported = false;
         int PostMin=0,PostMax=0,PostSign=0,PostReversals=0,Transitions=0;
 	};
 	std::unordered_map<unsigned,LandingTrace> LandingTraces;
 	std::unordered_map<unsigned,unsigned> LandingCycles;
 	std::map<std::string,unsigned> LandingTypeReports;
+
+	// The detailed probe is independent of the normal approach quota. A plane
+	// can oscillate before touchdown or after losing DockNowHeadingTo.
+	bool FocusLandingEnabled = false;
+	int FocusLandingWindow = -1;
+	unsigned FocusLandingReports = 0, FocusLandingSuppressed = 0;
+	struct AirportState
+	{
+		Mission Current, Queued;
+		int Status;
+		unsigned Dock, Destination, Target;
+		bool operator==(const AirportState&) const = default;
+	};
+	struct AirportSample
+	{
+		AirportState State {};
+		CoordStruct Location {}, MoveDestination {};
+		int Frame = 0, Height = 0, FlightLevel = 0, Ammo = 0;
+		unsigned FlightFlags = 0;
+		double Speed = 0.0, TargetSpeed = 0.0;
+	};
+	struct AirportOrder
+	{
+		const char* Action = nullptr;
+		DWORD Caller = 0;
+		unsigned Target = 0, Count = 0;
+		int First = 0, Last = 0;
+	};
+	struct AirportFocus
+	{
+		unsigned SampleCount = 0, OrderCount = 0;
+		int Since = -1, LastProgress = 0, NextReport = 0, LastHeight = 0, Direction = 0, Reversals = 0;
+		int ProgressHeight = 0;
+		CoordStruct Anchor {}, ProgressLocation {};
+		std::array<AirportSample, 12> Samples {};
+		std::array<AirportOrder, 12> Orders {};
+	};
+	std::unordered_map<unsigned, AirportFocus> FocusLanding;
+
+	bool IsLandingFocus(const AircraftClass* aircraft)
+	{
+		return FocusLandingEnabled && aircraft->Type && aircraft->IsAlive && !aircraft->InLimbo;
+	}
+	void RecordAirportRequest(AircraftClass* aircraft, const char* action, DWORD caller, unsigned target)
+	{
+		if (!IsLandingFocus(aircraft))
+			return;
+		auto& entry = FocusLanding[aircraft->UniqueID];
+		const int frame = Unsorted::CurrentFrame;
+		if (entry.OrderCount)
+		{
+			auto& last = entry.Orders[(entry.OrderCount - 1) % entry.Orders.size()];
+			if (last.Action == action && last.Caller == caller && last.Target == target && frame - last.Last <= 16)
+			{
+				last.Last = frame;
+				++last.Count;
+				return;
+			}
+		}
+		entry.Orders[entry.OrderCount++ % entry.Orders.size()] = { action, caller, target, 1, frame, frame };
+	}
+	void ObserveAirportFocus(AircraftClass* aircraft)
+	{
+		if (!IsLandingFocus(aircraft))
+			return;
+		const auto id = aircraft->UniqueID;
+		auto& entry = FocusLanding[id];
+		const auto location = aircraft->Location;
+		const int frame = Unsorted::CurrentFrame, height = aircraft->GetHeight();
+		const auto distance = [](const CoordStruct& a, const CoordStruct& b) {
+			return std::max(std::abs(a.X - b.X), std::abs(a.Y - b.Y));
+		};
+		if (frame < entry.Since)
+			entry = {};
+		if (entry.Since < 0 || frame - entry.Since >= 360 || distance(location, entry.Anchor) > 768)
+		{
+			entry.Since = entry.LastProgress = frame;
+			entry.Anchor = entry.ProgressLocation = location;
+			entry.ProgressHeight = entry.LastHeight = height;
+			entry.Direction = entry.Reversals = 0;
+		}
+		if (distance(location, entry.ProgressLocation) >= 64 || std::abs(height - entry.ProgressHeight) >= 32)
+		{
+			entry.LastProgress = frame;
+			entry.ProgressLocation = location;
+			entry.ProgressHeight = height;
+		}
+		const int direction = (height > entry.LastHeight) - (height < entry.LastHeight);
+		const bool reversed = direction && entry.Direction && direction != entry.Direction;
+		if (reversed) ++entry.Reversals;
+		if (direction) entry.Direction = direction;
+		entry.LastHeight = height;
+		const auto dock = aircraft->DockNowHeadingTo;
+		const AirportState state { aircraft->CurrentMission, aircraft->QueuedMission, aircraft->MissionStatus,
+			dock ? dock->UniqueID : 0, aircraft->Destination ? aircraft->Destination->UniqueID : 0,
+			aircraft->Target ? aircraft->Target->UniqueID : 0 };
+		const auto returning = [](Mission m) { return m == Mission::Enter || m == Mission::Return; };
+		const bool stalled = frame - entry.LastProgress >= 180 && (returning(state.Current) || returning(state.Queued))
+			&& height > aircraft->Landing_Altitude();
+		const bool oscillating = entry.Reversals >= 3;
+		const bool report = frame >= entry.NextReport && (stalled || oscillating);
+		const auto* last = entry.SampleCount ? &entry.Samples[(entry.SampleCount - 1) % entry.Samples.size()] : nullptr;
+		const unsigned links = (dock && aircraft->ContainsLink(dock) ? 8u : 0u)
+			| (dock && dock->ContainsLink(aircraft) ? 16u : 0u) | (aircraft->Team ? 32u : 0u);
+		if (report || reversed || !last || !(state == last->State) || links != (last->FlightFlags & 0x38u)
+			|| frame - last->Frame >= 16)
+		{
+			const auto fly = locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
+			const unsigned flags = (fly && fly->IsLanding ? 1u : 0u) | (fly && fly->IsTakingOff ? 2u : 0u)
+				| (fly && fly->IsElevating ? 4u : 0u) | links;
+			entry.Samples[entry.SampleCount++ % entry.Samples.size()] = { state, location,
+				fly ? fly->MovingDestination : CoordStruct::Empty, frame, height, fly ? fly->FlightLevel : -1, aircraft->Ammo,
+				flags, fly ? fly->CurrentSpeed : 0.0, fly ? fly->TargetSpeed : 0.0 };
+		}
+		if (!report)
+			return;
+		entry.NextReport = frame + 300;
+		entry.Reversals = 0;
+		if (FocusLandingWindow < 0 || frame < FocusLandingWindow || frame - FocusLandingWindow >= 3600)
+		{
+			if (FocusLandingSuppressed)
+				Debug::Log("[AircraftLandingFocus] phase=summary first=%d frame=%d reported=%u suppressed=%u pid=%lu\n",
+					FocusLandingWindow, frame, FocusLandingReports, FocusLandingSuppressed, GetCurrentProcessId());
+			FocusLandingWindow = frame;
+			FocusLandingReports = FocusLandingSuppressed = 0;
+		}
+		if (FocusLandingReports >= 24)
+		{
+			++FocusLandingSuppressed;
+			return;
+		}
+		++FocusLandingReports;
+		Debug::Log("[AircraftLandingFocus] phase=%s id=%u type=%s house=%d frame=%d window-start=%d quiet-frames=%d pid=%lu\n",
+			oscillating ? "local-altitude-reversal" : "descent-stalled", id, aircraft->Type->ID,
+			aircraft->Owner->ArrayIndex, frame, entry.Since, frame - entry.LastProgress, GetCurrentProcessId());
+		for (auto i = entry.SampleCount > entry.Samples.size() ? entry.SampleCount - entry.Samples.size() : 0u;
+			i < entry.SampleCount; ++i)
+		{
+			const auto& s = entry.Samples[i % entry.Samples.size()];
+			Debug::Log("[AircraftLandingFocus] phase=sample id=%u frame=%d mission=%d queued=%d status=%d dock=%u dest=%u target=%u ammo=%d height=%d level=%d flags=%02X speed=%.5f target-speed=%.5f at=%d,%d,%d move=%d,%d,%d\n",
+				id, s.Frame, int(s.State.Current), int(s.State.Queued), s.State.Status, s.State.Dock, s.State.Destination,
+				s.State.Target, s.Ammo, s.Height, s.FlightLevel, s.FlightFlags, s.Speed, s.TargetSpeed,
+				s.Location.X, s.Location.Y, s.Location.Z,
+				s.MoveDestination.X, s.MoveDestination.Y, s.MoveDestination.Z);
+		}
+		for (auto i = entry.OrderCount > entry.Orders.size() ? entry.OrderCount - entry.Orders.size() : 0u;
+			i < entry.OrderCount; ++i)
+		{
+			const auto& o = entry.Orders[i % entry.Orders.size()];
+			if (frame - o.Last > 360)
+				continue;
+			MEMORY_BASIC_INFORMATION region {};
+			VirtualQuery(reinterpret_cast<const void*>(o.Caller), &region, sizeof(region));
+			const auto base = region.AllocationBase;
+			const char* module = base && base == GetModuleHandleA(nullptr) ? "gamemd.exe"
+				: base && base == GetModuleHandleA("Phobos.dll") ? "Phobos.dll"
+				: base && base == GetModuleHandleA("Ares.dll") ? "Ares.dll"
+				: base && base == GetModuleHandleA("Kaleidoscope.dll") ? "Kaleidoscope.dll" : "other";
+			Debug::Log("[AircraftLandingFocus] phase=request id=%u first=%d last=%d count=%u action=%s target=%u caller=%s caller-rva=%08lX\n",
+				id, o.First, o.Last, o.Count, o.Action, o.Target, module,
+				base ? o.Caller - reinterpret_cast<DWORD>(base) : 0);
+		}
+	}
 	void ReportLandingHandoff(AircraftClass* aircraft, FlyLocomotionClass* loco, int distance)
 	{
 		const auto* collector = RadiationPerformance::Backend;
@@ -554,7 +722,7 @@ namespace
 		trace.ParkPosition = aircraft->Location;
 		trace.ParkFacing = aircraft->SecondaryFacing.Current().Raw;
 		LandingTraces.emplace(id,trace);
-		Debug::Log("[AircraftLanding] revision=8 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d linked=%d pid=%lu tick=%lu\n",
+		Debug::Log("[AircraftLanding] revision=11 phase=native-final-approach id=%u type=%s frame=%d mission=%d queued=%d status=%d height=%d flight-level=%d distance=%d speed=%.5f landing=%d taking-off=%d elevating=%d team=%d linked=%d pid=%lu tick=%lu\n",
 			id, aircraft->Type->ID, Unsorted::CurrentFrame, int(aircraft->CurrentMission), int(aircraft->QueuedMission),
 			aircraft->MissionStatus, aircraft->GetHeight(), loco->FlightLevel, distance, loco->CurrentSpeed,
 			loco->IsLanding, loco->IsTakingOff, loco->IsElevating, aircraft->Team != nullptr,
@@ -563,18 +731,89 @@ namespace
 	}
 }
 
-void AircraftLandingRulesLoaded()
+DEFINE_HOOK(0x4176F0, AircraftClass_EnterIdleMode_TraceAirportRequest, 0x5)
 {
+	GET(AircraftClass*, aircraft, ECX);
+	RecordAirportRequest(aircraft, "enter-idle", R->Stack<DWORD>(0), 0);
+	return 0;
+}
+
+// Use the existing 41AA91 aircraft-destination hook. The 41AA80 SyncLog
+// entrance is stripped in normal games.
+void AircraftLandingTraceDestinationRequest(AircraftClass* aircraft, AbstractClass* destination, DWORD caller)
+{
+	if (FocusLandingEnabled)
+		RecordAirportRequest(aircraft, destination ? "assign-destination" : "clear-destination", caller,
+			destination ? destination->UniqueID : 0);
+}
+
+DEFINE_HOOK(0x41ADAC, AircraftClass_AssignDestination_TraceAirportClear, 0x6)
+{
+	GET(AircraftClass*, aircraft, ESI);
+	if (FocusLandingEnabled && !R->EDI<AbstractClass*>())
+		AircraftLandingTraceDestinationRequest(aircraft, nullptr, R->Stack<DWORD>(0xC));
+	return 0;
+}
+
+// Coordinate_Move can replace Enter with Move while leaving the airport as
+// the destination. Wait for the native docking mission to finish first.
+DEFINE_HOOK(0x6EBDDC, TeamClass_CoordinateMove_KeepAirportReturn, 0x9)
+{
+	enum { NextMember = 0x6EBF17 };
+	GET(FootClass* const, member, ESI);
+	if (member->CurrentMission != Mission::Enter || !member->Destination)
+		return 0;
+	const auto aircraft = abstract_cast<AircraftClass*>(member);
+	if (!aircraft || !aircraft->Type->AirportBound || aircraft->Type->Carryall
+		|| aircraft->SpawnOwner || aircraft->Airstrike || aircraft->IsALoaner
+		|| aircraft->Owner->IsControlledByHuman())
+		return 0;
+	const auto dock = aircraft->DockNowHeadingTo;
+	if (!dock || aircraft->Destination != dock || !dock->IsAlive || dock->Health <= 0 || dock->InLimbo
+		|| dock->Owner != aircraft->Owner || dock->CurrentMission == Mission::Selling
+		|| !aircraft->ContainsLink(dock) || !dock->ContainsLink(aircraft))
+		return 0;
+
+	const auto it = LandingTraces.find(aircraft->UniqueID);
+	if (it != LandingTraces.end() && !it->second.TeamMoveReported)
+	{
+		it->second.TeamMoveReported = true;
+		Debug::Log("[AircraftLanding] revision=11 phase=team-move-deferred id=%u type=%s frame=%d status=%d height=%d ammo=%d dock-id=%u\n",
+			aircraft->UniqueID, aircraft->Type->ID, Unsorted::CurrentFrame, aircraft->MissionStatus,
+			aircraft->GetHeight(), aircraft->Ammo, dock->UniqueID);
+	}
+
+	// The moving team is still waiting for this member. Others can keep moving.
+	R->Stack<bool>(0x12, false);
+	return NextMember;
+}
+
+void AircraftLandingRulesLoaded(CCINIClass* ini)
+{
+	FocusLandingEnabled = ini->ReadBool("AI", "AI.AircraftLanding.Diagnostics",
+		ini != CCINIClass::INI_Rules && FocusLandingEnabled);
+	FocusLanding.clear();
+	FocusLandingWindow = -1;
+	FocusLandingReports = FocusLandingSuppressed = 0;
+	Debug::Log("[AircraftLandingFocus] revision=2 state=%s scope=all-aircraft budget=24/3600 history=12 pid=%lu tick=%lu\n",
+		FocusLandingEnabled ? "ready" : "disabled", GetCurrentProcessId(), GetTickCount());
 	LandingReports = 0;LandingWindowFrame=Unsorted::CurrentFrame;
 	LandingTraces.clear();LandingCycles.clear();LandingTypeReports.clear();
-	Debug::Log("[AircraftLanding] revision=8 state=ready final-approach=native handoff=enter-dock-with-or-without-link trace-start=last-three-cells-or-landing post-touchdown-window=1200 parked-probe=sleep-guard-area-guard-enter-return parked-motion=xy+voxel-facing every=16 minimum-descent-step=20 diagnostics=performance-collector limit-per-3600-frames=64 quota-per-type=16 cycles-per-aircraft=4 outcomes=1 removal-state=last-live-sample pid=%lu tick=%lu\n",
+	Debug::Log("[AircraftLanding] revision=11 state=ready final-approach=native ai-team-move=defer-linked-airport-return ai-empty-pad=wait-for-rearm low-pad-trace=move+attack handoff=enter-dock-and-move-to-own-airport trace-start=last-three-cells-or-landing post-touchdown-window=1200 parked-probe=sleep-guard-area-guard-enter-return parked-motion=xy+voxel-facing every=16 minimum-descent-step=20 diagnostics=performance-collector limit-per-3600-frames=64 quota-per-type=16 cycles-per-aircraft=4 outcomes=1 removal-state=last-live-sample pid=%lu tick=%lu\n",
 		GetCurrentProcessId(), GetTickCount());
 }
 
 // Waypoint: enable and smooth moving action
 void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 {
-	if(!aircraft || (removed && LandingTraces.empty()))return;
+	if(!aircraft)return;
+	if(removed)
+	{
+		if(!FocusLanding.empty())FocusLanding.erase(aircraft->UniqueID);
+		if(LandingTraces.empty())return;
+	}
+	else if(FocusLandingEnabled)
+		ObserveAirportFocus(aircraft);
 	const auto* collector=RadiationPerformance::Backend;
 	if(!collector || !*collector->Enabled){LandingTraces.clear();return;}
 	if(!removed && !LandingTraces.contains(aircraft->UniqueID)
@@ -598,7 +837,7 @@ void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 		// Native Aircraft::~AircraftClass clears Type before BOTH late DTOR
 		// hooks (4141FA/41426D). Only the still-live base object's ID was read
 		// above; do not call GetHeight/locomotion/type APIs during teardown.
-		Debug::Log("[AircraftLanding] revision=8 phase=removed id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d removal-state=last-live-sample pid=%lu tick=%lu\n",
+		Debug::Log("[AircraftLanding] revision=11 phase=removed id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d removal-state=last-live-sample pid=%lu tick=%lu\n",
 			it->first,t.TypeID,elapsed,t.LastHeight,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,t.Mission,t.Status,int(t.Dock),
 			Unsorted::CurrentFrame,GetCurrentProcessId(),GetTickCount());
 		LandingTraces.erase(it);return;
@@ -623,13 +862,19 @@ void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
     }
 	const auto loco=locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
 	const bool linked=aircraft->DockNowHeadingTo && aircraft->ContainsLink(aircraft->DockNowHeadingTo);
+	const bool linkChanged=t.Linked!=linked;
 	if(t.Linked && !linked)++t.LinkLosses;t.Linked=linked;
 	if(loco){t.LandingFrames+=unsigned(loco->IsLanding);t.TakeoffFrames+=unsigned(loco->IsTakingOff);}
 	const bool nearDock=aircraft->DockNowHeadingTo && Point2D{aircraft->Location.X,aircraft->Location.Y}.DistanceFrom(
         Point2D{aircraft->DockNowHeadingTo->Location.X,aircraft->DockNowHeadingTo->Location.Y})<768;
+    // A new Move/Attack can break the radio link before a stalled aircraft
+    // actually leaves the pad. Keep observing while it still hovers locally.
+    const bool lowAtPad = t.Parked >= 0 && t.MaxParkXY < 768
+        && std::abs(height - aircraft->Landing_Altitude()) < Unsorted::LeptonsPerCell;
     const bool parkedMission=aircraft->CurrentMission==Mission::Sleep || aircraft->CurrentMission==Mission::Guard
         || aircraft->CurrentMission==Mission::Area_Guard || aircraft->CurrentMission==Mission::Enter
-        || aircraft->CurrentMission==Mission::Return || (aircraft->CurrentMission==Mission::Move && !aircraft->Target && nearDock);
+        || aircraft->CurrentMission==Mission::Return || (aircraft->CurrentMission==Mission::Move && (!aircraft->Target && nearDock || lowAtPad))
+        || (aircraft->CurrentMission==Mission::Attack && lowAtPad);
     const char* phase=nullptr;bool terminal=true;
 	if(t.Parked<0 && loco && !loco->IsLanding && !loco->IsTakingOff && loco->CurrentSpeed==0
         && height==aircraft->Landing_Altitude() && !aircraft->Destination){phase="touchdown";t.Parked=Unsorted::CurrentFrame;t.PostMin=t.PostMax=height;t.PostSign=t.PostReversals=0;terminal=false;}
@@ -639,16 +884,21 @@ void AircraftLandingObserve(AircraftClass* aircraft,bool removed=false)
 	else if(t.Parked>=0 && Unsorted::CurrentFrame-t.Parked>=1200)phase="post-touchdown-window-end";
 	else if(t.Parked<0 && elapsed>=1800)phase="approach-timeout";
 	else if(t.Parked<0 && elapsed>=600 && !t.Warned) {phase="approach-still-active";t.Warned=true;terminal=false;}
-	if(!phase && t.Parked>=0 && changed && t.Transitions<8) {phase="parked-state-transition";++t.Transitions;terminal=false;}
+    if(!phase && t.Parked>=0 && (changed || linkChanged) && t.Transitions<8) {phase="parked-state-transition";++t.Transitions;terminal=false;}
     if(!phase)return;
 	if (t.Parked == Unsorted::CurrentFrame) {
 		t.ParkPosition = aircraft->Location;
 		t.ParkFacing = aircraft->SecondaryFacing.Current().Raw;
 	}
 	if (terminal && t.Parked >= 0)
-		Debug::Log("[AircraftLanding] revision=8 phase=parked-motion id=%u type=%s frame=%d max-xy-leptons=%d voxel-facing-changes=%d post-min=%d post-max=%d\n",
+		Debug::Log("[AircraftLanding] revision=11 phase=parked-motion id=%u type=%s frame=%d max-xy-leptons=%d voxel-facing-changes=%d post-min=%d post-max=%d\n",
 			it->first,t.TypeID,Unsorted::CurrentFrame,t.MaxParkXY,t.ParkTurns,t.PostMin,t.PostMax);
-	Debug::Log("[AircraftLanding] revision=8 phase=%s id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d linked=%d link-losses=%u landing-frames=%u takeoff-frames=%u flight-level=%d speed=%.5f landing=%d taking-off=%d ammo=%d target=%u destination=%u dock-id=%u post-min=%d post-max=%d post-reversals=%d move-dest=%d,%d,%d pid=%lu tick=%lu\n",
+	if (linkChanged || phase==std::string_view{"approach-still-active"})
+		Debug::Log("[AircraftLanding] phase=handoff-detail id=%u frame=%d mission=%d queued=%d link=%d reciprocal=%d elevating=%d target-speed=%.5f locked=%d\n",
+			it->first,Unsorted::CurrentFrame,t.Mission,int(aircraft->QueuedMission),int(linked),
+			int(aircraft->DockNowHeadingTo && aircraft->DockNowHeadingTo->ContainsLink(aircraft)),
+			loco?int(loco->IsElevating):0,loco?loco->TargetSpeed:0.0,int(aircraft->IsLocked));
+	Debug::Log("[AircraftLanding] revision=11 phase=%s id=%u type=%s elapsed=%d height=%d min-height=%d max-height=%d height-reversals=%d facing-changes=%d mission=%d status=%d dock=%d frame=%d linked=%d link-losses=%u landing-frames=%u takeoff-frames=%u flight-level=%d speed=%.5f landing=%d taking-off=%d ammo=%d target=%u destination=%u dock-id=%u post-min=%d post-max=%d post-reversals=%d move-dest=%d,%d,%d pid=%lu tick=%lu\n",
 		phase,it->first,t.TypeID,elapsed,height,t.MinHeight,t.MaxHeight,t.Reversals,t.FacingChanges,t.Mission,t.Status,
 		int(t.Dock),Unsorted::CurrentFrame,int(t.Linked),t.LinkLosses,t.LandingFrames,t.TakeoffFrames,
 		loco?loco->FlightLevel:-1,loco?loco->CurrentSpeed:0.0,loco?int(loco->IsLanding):0,loco?int(loco->IsTakingOff):0,
@@ -737,8 +987,21 @@ DEFINE_HOOK(0x4DDD66, FootClass_IsLandZoneClear_ReplaceHardcode, 0x6) // To avoi
 DEFINE_PATCH(0x4CF033, 0x8B, 0x06, 0xEB, 0x18); // mov eax, [esi] ; jmp short loc_4CF04F ;
 DEFINE_JUMP(LJMP, 0x4179E2, 0x417B44);
 
-// Enter_Idle_Mode has selected an idle mission, then HasAnyLink() forces
-// even an aircraft already serviced on its pad through TRAVEL/LANDING again.
+bool AircraftExt::IsParkedAtAirport(AircraftClass* aircraft)
+{
+	const auto dock = aircraft->DockNowHeadingTo;
+	if (!dock || !aircraft->ContainsLink(dock) || !dock->ContainsLink(aircraft)
+		|| aircraft->GetHeight() != aircraft->Landing_Altitude())
+		return false;
+	const auto fly = locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
+	if (!fly || fly->IsLanding || fly->IsTakingOff || fly->CurrentSpeed != 0.0)
+		return false;
+	const auto pad = dock->GetDockCoords(aircraft);
+	return Point2D{pad.X, pad.Y}.DistanceFrom(Point2D{aircraft->Location.X, aircraft->Location.Y}) <= 128;
+}
+
+// Enter_Idle_Mode has picked an idle mission, but HasAnyLink can send a
+// stationary aircraft through TRAVEL/LANDING a second time.
 DEFINE_HOOK(0x417B3F, AircraftClass_Idle_KeepServicedPad, 0x5)
 {
 	GET(AircraftClass*, aircraft, ESI);
@@ -746,24 +1009,31 @@ DEFINE_HOOK(0x417B3F, AircraftClass_Idle_KeepServicedPad, 0x5)
 	auto* dock = aircraft->DockNowHeadingTo;
 	if ((idle != Mission::Guard && idle != Mission::Area_Guard) || !dock || !aircraft->Type->AirportBound
 		|| aircraft->Type->Carryall || aircraft->SpawnOwner || aircraft->Airstrike || aircraft->IsALoaner
-		|| aircraft->Target || aircraft->Destination || aircraft->QueuedMission != Mission::None
-		|| aircraft->Ammo < aircraft->Type->Ammo || aircraft->Health < aircraft->Type->Strength
-		|| !aircraft->ContainsLink(dock) || !dock->ContainsLink(aircraft)
-		|| aircraft->GetHeight() != aircraft->Landing_Altitude())
+		|| aircraft->Destination || aircraft->QueuedMission != Mission::None)
 		return 0;
-	const auto fly = locomotion_cast<FlyLocomotionClass*>(aircraft->Locomotor);
-	if (!fly || fly->IsLanding || fly->IsTakingOff || fly->CurrentSpeed != 0.0)
+	const bool rearm = aircraft->Ammo == 0 && aircraft->Type->Ammo > 0
+		&& !aircraft->Owner->IsControlledByHuman() && dock->Owner == aircraft->Owner
+		&& dock->IsAlive && dock->Health > 0 && !dock->InLimbo && dock->CurrentMission != Mission::Selling
+		&& dock->Type->UnitReload;
+	if ((!rearm && (aircraft->Target || aircraft->Ammo < aircraft->Type->Ammo || aircraft->Health < aircraft->Type->Strength))
+		|| !AircraftExt::IsParkedAtAirport(aircraft))
 		return 0;
-	const auto pad = dock->GetDockCoords(aircraft);
-	if (Point2D{pad.X, pad.Y}.DistanceFrom(Point2D{aircraft->Location.X, aircraft->Location.Y}) > 128)
-		return 0;
+	// The airport's reload mission services a docked aircraft in Sleep.
+	if (rearm)
+		R->EDI(static_cast<DWORD>(Mission::Sleep));
 	const auto it = LandingTraces.find(aircraft->UniqueID);
-	if (it != LandingTraces.end() && !it->second.IdleReported) {
-		it->second.IdleReported = true;
-		Debug::Log("[AircraftLanding] revision=8 phase=parked-idle-preserved id=%u type=%s frame=%d\n",
-			unsigned(aircraft->UniqueID), aircraft->Type->ID, Unsorted::CurrentFrame);
+	if (it != LandingTraces.end())
+	{
+		auto& reported = rearm ? it->second.RearmReported : it->second.IdleReported;
+		if (!reported)
+		{
+			reported = true;
+			Debug::Log("[AircraftLanding] revision=11 phase=%s id=%u type=%s frame=%d ammo=%d dock-id=%u\n",
+				rearm ? "parked-wait-rearm" : "parked-idle-preserved", aircraft->UniqueID,
+				aircraft->Type->ID, Unsorted::CurrentFrame, aircraft->Ammo, dock->UniqueID);
+		}
 	}
-	return 0x417B44; // keep EDI; the native mission queue and Commence follow
+	return 0x417B44; // The native mission queue and Commence follow.
 }
 
 // Fix enter mission
@@ -931,17 +1201,23 @@ DEFINE_HOOK(0x4CF3D0, FlyLocomotionClass_FlightUpdate_SetFlightLevel, 0x7) // Ma
 
 	GET_STACK(FlyLocomotionClass* const, pThis, STACK_OFFSET(0x48, -0x28));
 	GET(const int, distance, EBX);
-	const bool returningAirport = pAircraft->CurrentMission == Mission::Enter
-		&& pAircraft->Destination && pAircraft->Destination == pAircraft->DockNowHeadingTo;
-	// Airport returns must keep the complete native descent/deceleration path.
-	// Early interpolation can cross the ground-layer threshold before Land has
-	// started, causing LZ-clear checks to alternate takeoff and landing.
-	// A link is NOT a prerequisite: native Mission_Enter TRAVEL renegotiates it
-	// and Nearing_Target calls New_LZ when the reservation has been lost.
-	if (returningAirport)
+	const auto* dock = pAircraft->DockNowHeadingTo;
+	if (dock && pAircraft->Destination == dock)
 	{
-		ReportLandingHandoff(pAircraft, pThis, distance);
-		return 0;
+		// Team orders can leave Move active while retaining the same airport.
+		// Early descent then changes FlightLevel with every small XY correction
+		// at the pad, keeping the aircraft in the Move/Idle wait for its locomotor.
+		const bool movingToOwnedAirport = pAircraft->CurrentMission == Mission::Move
+			&& pType->AirportBound && !pType->Carryall && !pAircraft->SpawnOwner
+			&& !pAircraft->Airstrike && !pAircraft->IsALoaner
+			&& dock->Owner == pAircraft->Owner && dock->IsAlive && !dock->InLimbo;
+		if (pAircraft->CurrentMission == Mission::Enter || movingToOwnedAirport)
+		{
+			// Keep native altitude, braking and landing so Move can finish
+			// and Enter can still renegotiate a lost radio link.
+			ReportLandingHandoff(pAircraft, pThis, distance);
+			return 0;
+		}
 	}
 
 	// Restore skipped code
@@ -1003,6 +1279,13 @@ DEFINE_HOOK(0x4CE42A, FlyLocomotionClass_StateUpdate_NoLanding, 0x6) // Prevent 
 DEFINE_HOOK(0x414DA8, AircraftClass_Update_UnlandableDamage, 0x6) // After FootClass_Update
 {
 	GET(AircraftClass* const, pThis, ESI);
+	if (pThis->Ammo <= 0)
+	{
+		// The native update consumes pending ammo without checking the unlimited sentinel.
+		pThis->ShouldLoseAmmo = false;
+		if (pThis->Ammo < -1 && pThis->Type->Ammo == -1)
+			pThis->Ammo = -1;
+	}
 	AircraftLandingObserve(pThis);
 
 	// Carrier payloads use a custom deck (no native airport). Handle their

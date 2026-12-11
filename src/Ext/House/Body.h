@@ -98,7 +98,7 @@ public:
 
 	static void ResetAIDefenseDispatch();
 	void UpdateAIDefenseProduction();
-	bool TryStartAIDefenseProduction(const BaseNodeClass& node);
+	bool TryStartAIDefenseProduction(BaseNodeClass& node);
 	void ClearAIDefenseFactory();
 
 	// Factories that exist but don't count towards multiple factory bonus.

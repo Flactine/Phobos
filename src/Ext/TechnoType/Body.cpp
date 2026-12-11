@@ -14,6 +14,7 @@
 #include <Ext/UnitType/Body.h>
 #include <Ext/WeaponType/Body.h>
 #include <Ext/House/Body.h>
+#include <Ext/Techno/Body.h>
 #include <New/Type/InsigniaTypeClass.h>
 
 #include <Utilities/AresFunctions.h>
@@ -163,6 +164,78 @@ namespace
 
 		pExt->AircraftCarrier_ArtParsed = true;
 	}
+}
+
+int TechnoTypeExt::GetImageConditionIndex(TechnoClass* pTechno) const
+{
+	if (this->Image_Types.empty())
+		return -1;
+
+	if (this->Image_Condition == ImageCondition::AttachEffect)
+	{
+		auto const pExt = TechnoExt::TryFetch(pTechno);
+		if (!pExt)
+			return -1;
+
+		// Priority follows the INI list, independent of effect attachment order.
+		int result = -1;
+		for (auto const& effect : pExt->AttachedEffects)
+		{
+			if (!effect->IsActive())
+				continue;
+
+			const auto end = result < 0 ? this->Image_AttachEffects.end() : this->Image_AttachEffects.begin() + result;
+			const auto match = std::find(this->Image_AttachEffects.begin(), end, effect->GetType());
+			if (match != end)
+			{
+				result = static_cast<int>(match - this->Image_AttachEffects.begin());
+				if (result == 0)
+					break;
+			}
+		}
+		return result;
+	}
+
+	double value = 0.0;
+	switch (this->Image_Condition)
+	{
+	case ImageCondition::Ammo:
+		value = pTechno->Ammo;
+		break;
+	case ImageCondition::Passengers:
+		value = pTechno->Passengers.NumPassengers;
+		break;
+	case ImageCondition::Storage:
+		value = pTechno->Tiberium.GetTotalAmount();
+		break;
+	case ImageCondition::Rank:
+		value = pTechno->Veterancy.IsElite() ? 2.0 : (pTechno->Veterancy.IsVeteran() ? 1.0 : 0.0);
+		break;
+	default:
+		return -1;
+	}
+
+	// Validated once on INI load. No allocation or simulation updates during drawing.
+	const auto match = std::upper_bound(this->Image_Thresholds.begin(), this->Image_Thresholds.end(), value);
+	return static_cast<int>(match - this->Image_Thresholds.begin()) - 1;
+}
+
+bool TechnoTypeExt::IsCompatibleImage(TechnoTypeClass* pImage) const
+{
+	const auto pType = this->OwnerObject();
+	// Referenced types may load after their owner. Check their final art format here.
+	return pImage && pImage->WhatAmI() == pType->WhatAmI() && pImage->Voxel == pType->Voxel;
+}
+
+TechnoTypeClass* TechnoTypeExt::GetImageAt(int index) const
+{
+	if (index >= 0 && static_cast<size_t>(index) < this->Image_Types.size())
+	{
+		const auto pImage = this->Image_Types[index];
+		if (this->IsCompatibleImage(pImage))
+			return pImage;
+	}
+	return nullptr;
 }
 
 bool TechnoTypeExt::IsAircraftCarrier(TechnoTypeClass* pType)
@@ -1680,7 +1753,60 @@ void TechnoTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->Image_ConditionYellow.Read(exINI, pSection, "Image.ConditionYellow");
 	this->Image_ConditionRed.Read(exINI, pSection, "Image.ConditionRed");
 
-	this->NeedDamagedImage = this->Image_ConditionYellow.isset() || this->Image_ConditionRed.isset();
+	if (exINI.ReadString(pSection, "Image.Condition"))
+	{
+		const char* const modes[] = { "Health", "Ammo", "Passengers", "Storage", "Rank", "AttachEffect" };
+		bool found = false;
+		for (size_t i = 0; i < std::size(modes); ++i)
+		{
+			if (!_strcmpi(exINI.value(), modes[i]))
+			{
+				this->Image_Condition = static_cast<ImageCondition>(i);
+				found = true;
+				break;
+			}
+		}
+		if (!found)
+			Debug::INIParseFailed(pSection, "Image.Condition", exINI.value(), "Expected Health, Ammo, Passengers, Storage, Rank or AttachEffect");
+	}
+	this->Image_Types.Read(exINI, pSection, "Image.Types");
+	this->Image_Thresholds.Read(exINI, pSection, "Image.Thresholds");
+	this->Image_AttachEffects.Read(exINI, pSection, "Image.AttachEffects");
+
+	if (this->Image_Condition != ImageCondition::Health && !this->Image_Types.empty())
+	{
+		const bool isAE = this->Image_Condition == ImageCondition::AttachEffect;
+		bool valid = this->Image_Types.size() == (isAE ? this->Image_AttachEffects.size() : this->Image_Thresholds.size());
+		// The generic vector parser skips invalid entries. Reject a partial list
+		// even when both sides happened to lose the same number of entries.
+		auto hasAllEntries = [&](const char* key, size_t count)
+		{
+			std::vector<std::string> entries;
+			return !exINI.ParseStringList(entries, pSection, key) || entries.size() == count;
+		};
+		valid &= hasAllEntries("Image.Types", this->Image_Types.size());
+		valid &= isAE ? hasAllEntries("Image.AttachEffects", this->Image_AttachEffects.size())
+			: hasAllEntries("Image.Thresholds", this->Image_Thresholds.size());
+		if (!isAE)
+		{
+			double previous = -1.0;
+			for (const double threshold : this->Image_Thresholds)
+			{
+				valid &= std::isfinite(threshold) && threshold >= 0.0 && threshold > previous;
+				previous = threshold;
+			}
+		}
+		if (!valid)
+		{
+			Debug::INIParseFailed(pSection, "Image.Types", "<list>",
+				"Image.Types must match Image.AttachEffects or strictly increasing finite nonnegative Image.Thresholds");
+			this->Image_Types.clear();
+		}
+	}
+
+	this->NeedDamagedImage = this->Image_Condition == ImageCondition::Health
+		? this->Image_ConditionYellow.isset() || this->Image_ConditionRed.isset()
+		: !this->Image_Types.empty();
 
 	this->InitialSpawnsNumber.Read(exINI, pSection, "InitialSpawnsNumber");
 	this->Spawns_Queue.Read(exINI, pSection, "Spawns.Queue");
@@ -2946,6 +3072,10 @@ void TechnoTypeExt::Serialize(T& Stm)
 
 		.Process(this->AllowAirstrike)
 
+		.Process(this->Image_Condition)
+		.Process(this->Image_Types)
+		.Process(this->Image_Thresholds)
+		.Process(this->Image_AttachEffects)
 		.Process(this->Image_ConditionYellow)
 		.Process(this->Image_ConditionRed)
 		.Process(this->NeedDamagedImage)

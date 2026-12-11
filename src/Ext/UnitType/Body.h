@@ -75,6 +75,7 @@ public:
 	Nullable<bool> NoTurret_TrackTarget;
 	Nullable<UnitTypeClass*> WaterImage_ConditionYellow;
 	Nullable<UnitTypeClass*> WaterImage_ConditionRed;
+	ValueableVector<UnitTypeClass*> WaterImage_Types;
 
 	Valueable<int> FireUp;
 	Valueable<bool> FireUp_ResetInRetarget;

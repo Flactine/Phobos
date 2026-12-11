@@ -1,6 +1,7 @@
 ﻿#include <Misc/AIStrategy.h>
 #include "Body.h"
 
+#include <Ext/Aircraft/Body.h>
 #include <Ext/Scenario/Body.h>
 #include <Interop/Carryall.h>
 
@@ -434,8 +435,9 @@ void ScriptExt::WaitUntilFullAmmoAction(TeamClass* pTeam)
 						// Reset last target, at long term battles this prevented the aircraft to pick a new target (rare vanilla YR bug)
 						pUnit->SetTarget(nullptr);
 						pUnit->LastTarget = nullptr;
-						// Fix YR bug (when returns from the last attack the aircraft switch in loop between Mission::Enter & Mission::Guard, making it impossible to land in the dock)
-						if (pUnit->IsInAir() && pUnit->CurrentMission != Mission::Enter)
+						// An existing approach or a parked aircraft belongs to the airport.
+						if (pUnit->CurrentMission != Mission::Enter && pUnit->QueuedMission != Mission::Enter
+							&& pUnit->IsInAir() && !AircraftExt::IsParkedAtAirport(pAircraft))
 							pUnit->QueueMission(Mission::Enter, true);
 
 						return;

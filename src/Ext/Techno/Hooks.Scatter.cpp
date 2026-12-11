@@ -1,11 +1,121 @@
 ﻿#include "Body.h"
 
 #include <TacticalClass.h>
+#include <WarheadTypeClass.h>
+#include <Misc/AITaskRegistry.h>
 #include "LocomotionClass.h"
 #include <array>
 
 namespace
 {
+	bool ScatterTraceEnabled = false;
+	int ScatterTraceWindow = -1;
+	unsigned ScatterFlagWrites = 0, ScatterMoves = 0, ScatterFlagDetails = 0, ScatterMoveDetails = 0;
+	struct ScatterTraceKey { unsigned ID = 0, Source = 0; const WarheadTypeClass* Warhead = nullptr; int Frame = -1; };
+	std::array<ScatterTraceKey, 128> ScatterRecent {};
+	const char* ScatterSource = nullptr;
+	unsigned ScatterRequester = 0;
+	struct DamageScatterScope;
+	const DamageScatterScope* ActiveDamageScatter = nullptr;
+
+	// A nested move by a different unit must not inherit this recipient's warhead.
+	struct DamageScatterScope
+	{
+		const FootClass* Unit;
+		const WarheadTypeClass* Warhead;
+		const DamageScatterScope* Previous;
+
+		DamageScatterScope(const FootClass* unit, const WarheadTypeClass* warhead)
+			: Unit(unit), Warhead(warhead), Previous(ActiveDamageScatter)
+		{
+			ActiveDamageScatter = this;
+		}
+
+		~DamageScatterScope() { ActiveDamageScatter = Previous; }
+	};
+
+	class ScatterSourceScope
+	{
+		bool OwnsSource = false;
+	public:
+		ScatterSourceScope(const char* source, const TechnoClass* requester)
+		{
+			if (ScatterTraceEnabled && !ScatterSource)
+			{
+				ScatterSource = source;
+				ScatterRequester = requester->UniqueID;
+				OwnsSource = true;
+			}
+		}
+		~ScatterSourceScope() { if (OwnsSource) { ScatterSource = nullptr; ScatterRequester = 0; } }
+	};
+
+	bool TraceScatter(FootClass* unit, unsigned source, bool flagWrite, const WarheadTypeClass* warhead = nullptr)
+	{
+		if (!ScatterTraceEnabled || unit->Owner->IsControlledByHuman())
+			return false;
+		const int frame = Unsorted::CurrentFrame;
+		if (ScatterTraceWindow < 0 || frame < ScatterTraceWindow || frame - ScatterTraceWindow >= 300)
+		{
+			if (ScatterFlagWrites || ScatterMoves)
+				Debug::Log("[AIScatter] phase=summary first=%d last=%d flag-writes=%u move-orders=%u flag-details=%u move-details=%u pid=%lu\n",
+					ScatterTraceWindow, frame, ScatterFlagWrites, ScatterMoves, ScatterFlagDetails, ScatterMoveDetails, GetCurrentProcessId());
+			ScatterFlagWrites = ScatterMoves = ScatterFlagDetails = ScatterMoveDetails = 0;
+			ScatterTraceWindow = frame;
+		}
+		++(flagWrite ? ScatterFlagWrites : ScatterMoves);
+		auto& details = flagWrite ? ScatterFlagDetails : ScatterMoveDetails;
+		if (details >= (flagWrite ? 32u : 64u))
+			return false;
+		const auto warheadKey = reinterpret_cast<uintptr_t>(warhead) >> 4;
+		auto& recent = ScatterRecent[(unit->UniqueID ^ (source * 2654435761u) ^ warheadKey) % ScatterRecent.size()];
+		if (recent.ID == unit->UniqueID && recent.Source == source && recent.Warhead == warhead
+			&& frame >= recent.Frame && frame - recent.Frame < 45)
+			return false;
+		recent = { unit->UniqueID, source, warhead, frame };
+		++details;
+		return true;
+	}
+
+	void TraceScatterMove(FootClass* unit, CellStruct to, DWORD caller)
+	{
+		const auto* damage = ActiveDamageScatter && ActiveDamageScatter->Unit == unit ? ActiveDamageScatter : nullptr;
+		const auto* warhead = damage ? damage->Warhead : nullptr;
+		if (!TraceScatter(unit, caller ^ ScatterRequester, false, warhead))
+			return;
+		const auto from = unit->GetMapCoords();
+		MEMORY_BASIC_INFORMATION region {};
+		VirtualQuery(reinterpret_cast<const void*>(caller), &region, sizeof(region));
+		const auto base = region.AllocationBase;
+		const char* module = base && base == GetModuleHandleA(nullptr) ? "gamemd.exe"
+			: base && base == GetModuleHandleA("Phobos.dll") ? "Phobos.dll"
+			: base && base == GetModuleHandleA("Ares.dll") ? "Ares.dll"
+			: base && base == GetModuleHandleA("Kaleidoscope.dll") ? "Kaleidoscope.dll" : "other";
+		Debug::Log("[AIScatter] phase=move-order id=%u type=%s house=%d frame=%d mission=%d queued=%d from=%d,%d to=%d,%d flag=%d source=%s requester=%u caller=%s caller-rva=%08lX warhead=%s pid=%lu\n",
+			unit->UniqueID, unit->get_ID(), unit->Owner->ArrayIndex, Unsorted::CurrentFrame, int(unit->CurrentMission),
+			int(unit->QueuedMission), from.X, from.Y, to.X, to.Y, int(unit->unknown_bool_6B2),
+			damage ? "warhead-damage" : ScatterSource ? ScatterSource : "direct", ScatterRequester, module,
+			base ? caller - reinterpret_cast<DWORD>(base) : 0, warhead ? warhead->ID : "-", GetCurrentProcessId());
+	}
+
+	bool KeepVehicleOrder(FootClass* unit)
+	{
+		if (unit->WhatAmI() != AbstractType::Unit || !AITaskRegistry::Assisted()
+			|| unit->Owner->IsControlledByHuman())
+			return false;
+
+		const auto canYield = [](Mission mission)
+		{
+			return mission == Mission::None || mission == Mission::Sleep || mission == Mission::Guard
+				|| mission == Mission::Area_Guard || mission == Mission::Move;
+		};
+		// Routine movement can use the navigation queue to resume after yielding.
+		// Other missions own their orders and cannot be resumed from that queue.
+		return !canYield(unit->CurrentMission) || !canYield(unit->QueuedMission)
+			|| unit->Target || AITaskRegistry::UnitHeld(unit)
+			|| TechnoExt::Fetch(unit)->BypassUntil > Unsorted::CurrentFrame;
+	}
+
 	// Scatter can process movement immediately and change the cell content list.
 	// Mirror CellClass::Incoming's snapshot, and invalidate deleted entries too.
 	class ScatterSnapshot final : public Detach::Listener<FootClass>
@@ -51,6 +161,43 @@ namespace
 	};
 }
 
+void ScatterAfterWarheadDamage(FootClass* unit, const WarheadTypeClass* warhead)
+{
+	if (!ScatterTraceEnabled)
+	{
+		unit->Scatter(CoordStruct::Empty, true, false);
+		return;
+	}
+
+	DamageScatterScope trace(unit, warhead);
+	unit->Scatter(CoordStruct::Empty, true, false);
+}
+
+void LoadAIScatterDiagnostics(CCINIClass* ini)
+{
+	ScatterTraceEnabled = ini->ReadBool("AI", "AI.System.Diagnostics", ScatterTraceEnabled);
+	ScatterTraceWindow = -1;
+	ScatterFlagWrites = ScatterMoves = ScatterFlagDetails = ScatterMoveDetails = 0;
+	ScatterRecent = {};
+	Debug::Log("[AIScatter] revision=2 state=%s flag-write=native-scatter-event move=unit-and-infantry warhead=ares-damage-scatter budget=96/300 pid=%lu tick=%lu\n",
+		ScatterTraceEnabled ? "ready" : "disabled", GetCurrentProcessId(), GetTickCount());
+}
+
+// Native EventClass::Execute already checked limbo, tether and object kind.
+// EBX still holds the event's sender slot from 4C6CC4. Replay the flag write.
+DEFINE_HOOK(0x4C78BE, EventClass_Execute_TraceScatterFlag, 0x7)
+{
+	GET(FootClass*, unit, ESI);
+	if (TraceScatter(unit, 0x4C78BE, true))
+	{
+		Debug::Log("[AIScatter] phase=flag-write id=%u type=%s house=%d sender=%d frame=%d previous=%d mission=%d queued=%d destination=%u pid=%lu\n",
+			unit->UniqueID, unit->get_ID(), unit->Owner->ArrayIndex, R->EBX<int>(), Unsorted::CurrentFrame,
+			int(unit->unknown_bool_6B2), int(unit->CurrentMission), int(unit->QueuedMission),
+			unit->Destination ? unit->Destination->UniqueID : 0, GetCurrentProcessId());
+	}
+	return 0;
+}
+
 #pragma region EnhancedScatterContent
 
 template <bool checkParent>
@@ -81,6 +228,13 @@ void TechnoExt::EnhancedScatterContent(CellClass* pCell, TechnoClass* pThis, con
 				continue;
 			}
 		}
+		else if (KeepVehicleOrder(pFoot))
+		{
+			continue;
+		}
+		const auto parent = pFootExt->ParentAttachment ? TechnoExt::GetTopLevelParent(pFoot) : pFoot;
+		if (parent != pFoot && parent->IsInAir())
+			continue;
 
 		if (pFoot->NavQueue.Count <= 0 && pFoot->CurrentMission == Mission::Move)
 		{
@@ -92,7 +246,7 @@ void TechnoExt::EnhancedScatterContent(CellClass* pCell, TechnoClass* pThis, con
 		}
 
 		// if scatter infantry with a coord, then they will swing from side to side and never leave.
-		TechnoExt::GetTopLevelParent(pFoot)->Scatter(pFoot->WhatAmI() == AbstractType::Infantry ? CoordStruct::Empty : coords, true, true);
+		parent->Scatter(pFoot->WhatAmI() == AbstractType::Infantry ? CoordStruct::Empty : coords, true, true);
 	}
 }
 
@@ -112,11 +266,16 @@ TechnoClass* TechnoExt::FindOccupyTechno(CellClass* pCell, TechnoClass* pExclude
 
 void __fastcall TechnoExt::CallEnhancedScatterContent(CellClass* pCell, TechnoClass* pThis, const CoordStruct& coords, bool alt)
 {
+	ScatterSourceScope trace("traffic", pThis);
 	if (const auto pFoot = abstract_cast<FootClass*, true>(pThis))
 	{
 		if (RulesExt::Global()->ExtendedScatterAction)
 		{
 			TechnoExt::EnhancedScatterContent(pCell, pThis, coords, alt);
+			// AI traffic only needs the obstructing cell to yield. Clearing its
+			// neighbours can displace units that were never in the way.
+			if (!pThis->Owner->IsControlledByHuman())
+				return;
 
 			for (int i = 0; i < 8; ++i)
 			{
@@ -176,11 +335,21 @@ DEFINE_HOOK(0x4495DF, BuildingClass_CheckWeaponFactoryOutsideBusy_ScatterEntranc
 	if (!pTechno || pTechno == pLink || TechnoExt::IsChildOf(pTechno, pLink))
 		return NotBusy;
 
-	if (RulesExt::Global()->ExtendedScatterAction && !pTechno->Owner->IsAlliedWith(pThis->Owner))
+	const bool computerFactory = !pThis->Owner->IsControlledByHuman();
+	const bool extendedScatter = RulesExt::Global()->ExtendedScatterAction;
+	if ((computerFactory || extendedScatter) && !pTechno->Owner->IsAlliedWith(pThis->Owner))
 		return Busy;
 
-	Debug::Log("Weapons factory clearing %s from bib\n", pTechno->get_ID());
-	TechnoExt::CallEnhancedScatterContent(pCell, pThis, coords, false);
+	Debug::Log("Weapons factory clearing %s from bib scope=%s house=%d cell=%d,%d frame=%d\n",
+		pTechno->get_ID(), computerFactory ? "exit" : "area", pThis->Owner->ArrayIndex,
+		pCell->MapCoords.X, pCell->MapCoords.Y, Unsorted::CurrentFrame);
+	ScatterSourceScope trace("factory-exit", pThis);
+	if (!computerFactory)
+		TechnoExt::CallEnhancedScatterContent(pCell, pThis, coords, false);
+	else if (extendedScatter)
+		TechnoExt::EnhancedScatterContent<true>(pCell, pThis, CoordStruct::Empty, false);
+	else
+		pCell->ScatterContent(CoordStruct::Empty, true, true, false);
 
 	return Busy;
 }
@@ -374,6 +543,7 @@ DEFINE_HOOK(0x75B885, WalkLocomotionClass_MovingProcess_ScatterForwardContent, 0
 
 void TechnoExt::ScatterPathCellContent(FootClass* pThis, CellClass* pCell)
 {
+	ScatterSourceScope trace("path-cell", pThis);
 	ScatterSnapshot objects(pCell->GetContent());
 	for (size_t i = 0; i < objects.size(); ++i)
 	{
@@ -406,7 +576,13 @@ void TechnoExt::ScatterPathCellContent(FootClass* pThis, CellClass* pCell)
 
 			if (!pFoot->GetTechnoType()->Turret && pFoot->Target && !pFoot->Destination)
 				continue;
+			if (KeepVehicleOrder(pFoot))
+				continue;
 		}
+
+		const auto parent = pFootExt->ParentAttachment ? TechnoExt::GetTopLevelParent(pFoot) : pFoot;
+		if (parent != pFoot && parent->IsInAir())
+			continue;
 
 		if (pFoot->NavQueue.Count <= 0 && pFoot->CurrentMission == Mission::Move)
 		{
@@ -417,7 +593,7 @@ void TechnoExt::ScatterPathCellContent(FootClass* pThis, CellClass* pCell)
 			}
 		}
 
-		TechnoExt::GetTopLevelParent(pFoot)->Scatter(CoordStruct::Empty, true, true);
+		parent->Scatter(CoordStruct::Empty, true, true);
 	}
 }
 
@@ -600,6 +776,7 @@ DEFINE_HOOK(0x51D43F, InfantryClass_Scatter_ScatterRecord, 0x6)
 
 	GET(InfantryClass* const, pThis, ESI);
 	GET_STACK(const CellStruct, cell, STACK_OFFSET(0x50, -0x38));
+	TraceScatterMove(pThis, cell, R->Stack<DWORD>(0x50));
 
 	if (pThis->CurrentMission == Mission::Area_Guard && pThis->ArchiveTarget == pThis->GetCell())
 		pThis->SetArchiveTarget(MapClass::Instance.GetCellAt(cell));
@@ -625,6 +802,7 @@ DEFINE_HOOK(0x51D487, InfantryClass_Scatter_EnhancedScatter, 0x6)
 
 	if (cell != CellStruct::Empty)
 	{
+		TraceScatterMove(pThis, cell, R->Stack<DWORD>(0x50));
 		pThis->QueueMission(Mission::Move, false);
 
 		if (pThis->CurrentMission == Mission::Area_Guard && pThis->ArchiveTarget == pThis->GetCell())
@@ -644,6 +822,7 @@ DEFINE_HOOK(0x743C91, UnitClass_Scatter_ScatterRecord, 0x7)
 
 	GET(UnitClass* const, pThis, EBP);
 	GET_STACK(const CellStruct, cell, STACK_OFFSET(0x58, 0x4));
+	TraceScatterMove(pThis, cell, R->Stack<DWORD>(0x58));
 
 	if (pThis->CurrentMission == Mission::Area_Guard && pThis->ArchiveTarget == pThis->GetCell())
 		pThis->SetArchiveTarget(MapClass::Instance.GetCellAt(cell));
@@ -670,6 +849,7 @@ DEFINE_HOOK(0x743E08, UnitClass_Scatter_EnhancedScatter, 0x7)
 
 	if (cell != CellStruct::Empty)
 	{
+		TraceScatterMove(pThis, cell, R->Stack<DWORD>(0x58));
 		// Native 74404A queues Move before assigning the scatter destination.
 		pThis->QueueMission(Mission::Move, false);
 

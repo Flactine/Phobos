@@ -331,6 +331,14 @@ void AIMapAdaptation::ReserveSite(HouseClass* h,BuildingTypeClass* t,const CellS
 void AIMapAdaptation::ResetSites(HouseClass* h) {Sites.erase(h->ArrayIndex);}
 bool AIMapAdaptation::AllowsSite(HouseClass* h,BuildingTypeClass* type,const CellStruct& at,bool reserving) {
     if(!AIReactiveDefense::AllowsSite(h,type,at))return false;
+    // The active defense factory and node already survive save/load. Reuse
+    // their footprint instead of leaving a second, independently expiring claim.
+    const auto* ext=HouseExt::Fetch(h);
+    const int defense=ext->ProducingDefenseBuildingTypeIndex;
+    if(ext->AIDefenseFactory && ext->AIDefenseFactory->Owner==h && defense>=0 && defense<BuildingTypeClass::Array.Count
+        && defense!=type->ArrayIndex && ext->AIDefenseNodeCoords!=CellStruct::Empty
+        && MapClass::Instance.IsWithinUsableArea(ext->AIDefenseNodeCoords,false)
+        && AIConstructionPlanner::Overlaps(type,at,BuildingTypeClass::Array[defense],ext->AIDefenseNodeCoords))return false;
     if(!ReserveSpace(h))return true;
     const auto* rules=RulesClass::Instance;
     const auto member=[&](const auto& list){for(auto* t:list)if(PlaceBuildingIdentity::Matches(type,t))return true;return false;};
@@ -338,7 +346,7 @@ bool AIMapAdaptation::AllowsSite(HouseClass* h,BuildingTypeClass* type,const Cel
     if(essential && !reserving)return true;
     const auto it=Sites.find(h->ArrayIndex);if(it==Sites.end())return true;
     for(const auto& s:it->second) {
-        if(s.Type==type)return true;
+        if(s.Type==type)continue;
         if(AIConstructionPlanner::Overlaps(type,at,s.Type,s.At))return false;
     }
     return true;

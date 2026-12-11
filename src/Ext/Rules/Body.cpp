@@ -23,7 +23,8 @@
 #include <Misc/SightEdges.h>
 #include <Misc/SHPScale.h>
 #include <Misc/PlaceBuildingIdentity.h>
-void AircraftLandingRulesLoaded();
+void AircraftLandingRulesLoaded(CCINIClass* ini);
+void LoadAIScatterDiagnostics(CCINIClass* ini);
 #include <algorithm>
 
 #include <ScenarioClass.h>
@@ -132,7 +133,8 @@ void RulesExt::LoadAfterTypeData(RulesClass* pThis, CCINIClass* pINI)
 	AICombatDeploy::LoadRules(pINI);
 	AIPermanentDefense::LoadRules(pINI);
 	AITaskObserver::LoadRules(pINI);
-	AircraftLandingRulesLoaded();
+	AircraftLandingRulesLoaded(pINI);
+	LoadAIScatterDiagnostics(pINI);
 }
 
 void RulesExt::ExtData::InitializeConstants()

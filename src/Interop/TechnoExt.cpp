@@ -2,12 +2,34 @@
 #include "Experience.h"
 #include <Ext/Techno/Body.h>
 #include <Ext/AircraftType/Body.h>
+#include <Ext/Rules/Body.h>
+#include <Ext/TechnoType/Body.h>
 #include <AircraftClass.h>
 #include <Utilities/GeneralUtils.h>
 #include <vector>
 
 std::vector<CalculateExtraThreatCallback> TechnoExtInterop::CalculateExtraThreatCallbacks = {};
 std::vector<CalculateSightCallback> TechnoExtInterop::CalculateSightCallbacks = {};
+
+// Effective transport settings for hosts that own the landing or unloading phase.
+DEFINE_EXPORT(HRESULT, Phobos_GetTransportQueueOptions, TechnoTypeClass* type, unsigned* options)
+{
+	if (!type || !options)
+		return E_POINTER;
+	*options = 0;
+	if (type->WhatAmI() != AbstractType::UnitType)
+		return S_FALSE;
+
+	const auto* settings = TechnoTypeExt::TryFetch(type);
+	const auto* rules = RulesExt::Global();
+	if (!settings || !rules)
+		return E_FAIL;
+	if (settings->NoQueueUpToEnter.Get(rules->NoQueueUpToEnter))
+		*options |= 1u;
+	if (settings->NoQueueUpToUnload.Get(rules->NoQueueUpToUnload))
+		*options |= 2u;
+	return S_OK;
+}
 
 // Reuse the reinforcement placement calculation after a caller selects a lane.
 // S_FALSE means the type has no override; zero/negative values remain meaningful.

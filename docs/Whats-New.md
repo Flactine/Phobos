@@ -2,6 +2,10 @@
 
 This page lists the history of changes across stable Phobos releases and also all the stuff that requires modders to change something in their mods to accommodate.
 
+## Mix-ECpack conditional unit images
+
+- Added mutually exclusive `Image.Condition` modes for health (the default), ammo, passenger count, stored ore amount, rank and active Phobos attached effects. `Image.Types`, `Image.Thresholds`, `Image.AttachEffects` and optional vehicle `WaterImage.Types` select registered replacement types through the existing vehicle and aircraft draw paths. Numeric thresholds are inclusive lower bounds; active AE ties use list priority. Existing health configuration is unchanged. Private save layout advances to `0x18000000`, requiring a new game. See the [fork feature manual](../整合包说明/额外功能说明.md#按单位状态更换图像).
+
 ## Mix-ECpack AE activation and expiry animations
 
 - Added opt-in AttachEffectType `ActiveAnim`, `ActiveAnim.Cumulative`, `ExpireAnim`, `ExpireAnim.TriggerOn` and `ExpireAnim.CumulativeOnlyOnce`. Both animations are one-shot: they play only when the effect starts or ends, not while it stays active. The cumulative variant of `ActiveAnim` distinguishes a first acquisition from an added stack. Expiry conditions and the cumulative-play-once rule follow `ExpireWeapon`. Private save layout advances to 0x16000000, requiring a new game.

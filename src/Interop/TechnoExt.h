@@ -40,6 +40,9 @@ DEFINE_EXPORT(HRESULT, RegisterCalculateExtraThreatCallback, CalculateExtraThrea
 
 DEFINE_EXPORT(HRESULT, RegisterCalculateSightCallback, CalculateSightCallback callback);
 
+// Bits 0 and 1 are NoQueueUpToEnter and NoQueueUpToUnload, respectively.
+DEFINE_EXPORT(HRESULT, Phobos_GetTransportQueueOptions, TechnoTypeClass* type, unsigned* options);
+
 class AircraftClass;
 // V1: coordinates use leptons; S_OK applies the type override, S_FALSE keeps edge.
 DEFINE_EXPORT(HRESULT, Phobos_ApplyAircraftSpawnDistance, AircraftClass*,

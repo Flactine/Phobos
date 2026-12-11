@@ -544,6 +544,15 @@ public:
 
 	Nullable<bool> AllowAirstrike;
 
+	enum class ImageCondition { Health, Ammo, Passengers, Storage, Rank, AttachEffect };
+	ImageCondition Image_Condition { ImageCondition::Health };
+	ValueableVector<TechnoTypeClass*> Image_Types;
+	ValueableVector<double> Image_Thresholds;
+	ValueableVector<AttachEffectTypeClass*> Image_AttachEffects;
+	int GetImageConditionIndex(TechnoClass* pTechno) const;
+	TechnoTypeClass* GetImageAt(int index) const;
+	bool IsCompatibleImage(TechnoTypeClass* pImage) const;
+
 	Nullable<TechnoTypeClass*> Image_ConditionYellow;
 	Nullable<TechnoTypeClass*> Image_ConditionRed;
 	bool NeedDamagedImage;

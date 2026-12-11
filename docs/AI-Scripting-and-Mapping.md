@@ -512,6 +512,7 @@ x=10100,n         ; integer, time in ingame seconds
 ##### `10101` Wait Until Ammo is Full
 
 - If the TaskForce contains unit(s) that use ammo then the the script will not continue until all these units have fully refilled the ammo.
+- Airport-bound aircraft keep an active or queued landing order. Once on the pad, the script waits for airport servicing to refill their ammo.
 
 In `aimd.ini`:
 ```ini

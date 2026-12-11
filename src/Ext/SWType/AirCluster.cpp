@@ -1,8 +1,10 @@
 #include "AirCluster.h"
 #include "Body.h"
 
+#include <AircraftClass.h>
 #include <FootClass.h>
 #include <SuperClass.h>
+#include <Interop/RadiationPerformance.h>
 #include <Utilities/AresHelper.h>
 #include <Utilities/Patch.h>
 #include <algorithm>
@@ -37,6 +39,15 @@ namespace
 	ReadMode originalRead = nullptr;
 	bool ready = false;
 	constexpr int CustomMode = 21;
+	unsigned SelectionReports = 0, EmptyReports = 0;
+	struct DispatchTrace
+	{
+		unsigned Id;
+		bool PlaneFired;
+		bool AttachmentFired;
+	};
+	std::array<DispatchTrace, 24> DispatchTraces {};
+	unsigned DispatchCount = 0, DispatchReports = 0;
 
 	struct Row
 	{
@@ -156,13 +167,16 @@ namespace
 				result->Success = true;
 			}
 		}
-		static unsigned reports = 0;
-		if (reports++ < 48)
+		auto& reports = result->Success ? SelectionReports : EmptyReports;
+		if (reports < (result->Success ? 48u : 4u))
+		{
+			++reports;
 			Debug::Log("[AirCluster] revision=1 phase=selected super=%s house=%d units=%d cells=%u radius=%.2f score=%d target=%d,%d valid=%d frame=%d pid=%lu tick=%lu\n",
 				info->Super->Type->ID, info->Owner->ArrayIndex, snapshot.Units,
 				static_cast<unsigned>(snapshot.Cells.size()), radius, best, result->Cell.X,
 				result->Cell.Y, result->Success, static_cast<int>(Unsorted::CurrentFrame),
 				GetCurrentProcessId(), GetTickCount());
+		}
 		return result;
 	}
 
@@ -182,6 +196,49 @@ namespace
 void AirCluster::Clear()
 {
 	snapshots.clear();
+	SelectionReports = EmptyReports = DispatchCount = DispatchReports = 0;
+}
+
+void AirCluster::TraceDispatch(AircraftClass* plane, bool placed)
+{
+	const auto* collector = RadiationPerformance::Backend;
+	if (!collector || !*collector->Enabled || DispatchReports >= DispatchTraces.size()
+		|| (plane->QueuedMission != Mission::Attack && plane->CurrentMission != Mission::Attack) || !plane->Owner
+		|| plane->Owner->IsControlledByHuman())
+		return;
+	++DispatchReports;
+	if (placed)
+		DispatchTraces[DispatchCount++] = {plane->UniqueID, false, false};
+	const auto target = plane->Target;
+	const auto cell = target ? CellClass::Coord2Cell(target->GetCoords()) : CellStruct::Empty;
+	Debug::Log("[SpyPlaneAttack] revision=1 phase=dispatch plane=%s id=%u house=%d target=%d,%d ammo=%d placed=%d frame=%d pid=%lu tick=%lu\n",
+		plane->Type->ID, plane->UniqueID, plane->Owner->ArrayIndex, cell.X, cell.Y, plane->Ammo, placed,
+		Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
+}
+
+bool AirCluster::HasDispatchTraces()
+{
+	const auto* collector = RadiationPerformance::Backend;
+	return DispatchCount && collector && *collector->Enabled;
+}
+
+void AirCluster::TraceProjectile(TechnoClass* root, TechnoClass* firer, WeaponTypeClass* weapon, AbstractClass* target)
+{
+	for (unsigned index = 0; index < DispatchCount; ++index)
+	{
+		auto& trace = DispatchTraces[index];
+		if (trace.Id != root->UniqueID)
+			continue;
+		auto& fired = firer == root ? trace.PlaneFired : trace.AttachmentFired;
+		if (fired)
+			return;
+		fired = true;
+		Debug::Log("[SpyPlaneAttack] revision=1 phase=projectile plane-id=%u firer=%s firer-id=%u weapon=%s target-id=%u target-air=%d frame=%d pid=%lu tick=%lu\n",
+			root->UniqueID, firer->GetTechnoType()->ID, firer->UniqueID, weapon->ID,
+			target ? target->UniqueID : 0u, target && target->IsInAir(), Unsorted::CurrentFrame,
+			GetCurrentProcessId(), GetTickCount());
+		return;
+	}
 }
 
 bool AirCluster::IsReady()

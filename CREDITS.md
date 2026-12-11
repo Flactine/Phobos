@@ -3,6 +3,7 @@
 This page lists all the individual contributions to the project by their author.
 
 - **凌风之云awa**:
+  - Mutually exclusive unit image conditions for ammo, passengers, stored ore, rank and active Phobos attached effects
   - Mix-ECpack construction yard selection bridge for Kaleidoscope sidebar skins
   - Mix-ECpack read-only AI task observation, persistent task IDs and diagnostics
   - Bounded garrison reservation, native command and release/invalidation diagnostics

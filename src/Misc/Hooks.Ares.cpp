@@ -412,13 +412,15 @@ DEFINE_HOOK(0x440580, BuildingClass_Unlimbo_UnitDeliveryFix, 0x5)
 
 _GET_FUNCTION_ADDRESS(RadarJammerClass::Update, AresRadarJammerClass_Update_GetAddr)
 
+void ScatterAfterWarheadDamage(FootClass* unit, const WarheadTypeClass* warhead);
+
 static DWORD _cdecl AresPreventScatter_Override(REGISTERS* R)
 {
 	GET(FootClass* const, pThis, ESI);
 	GET_STACK(WarheadTypeClass*, pWarhead, 0xD0);
 
 	if (!WarheadTypeExt::Fetch(pWarhead)->PreventScatter.Get(RulesExt::Global()->Warhead_PreventScatter))
-		pThis->Scatter(CoordStruct::Empty, true, false);
+		ScatterAfterWarheadDamage(pThis, pWarhead);
 
 	return 0x702D11;
 }

@@ -428,7 +428,7 @@ void SelectedBottomClass::DrawInfo() const
 		const int width = edges[index + 1] - left;
 		// Native text positions are relative to the clip rectangle.
 		RectangleStruct bounds { this->X + left, this->Y + 1, width, 17 };
-		Point2D position { useSkin ? width / 2 : originalCenters[index] - left, 3 };
+		Point2D position { useSkin ? width / 2 : originalCenters[index] - left, useSkin ? 1 : 3 };
 		DSurface::Composite->DrawTextA(text, &bounds, &position, foreColor, 0,
 			TextPrintType::Center | TextPrintType::Point8);
 	};

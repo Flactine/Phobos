@@ -30,9 +30,10 @@ bool __cdecl Acquire(AircraftClass* p,const CoordStruct* at) {
 int __cdecl Fire(AircraftClass* p,AbstractClass* target) {
     if(!p->IsArmed())return 0;
     const int index=p->SelectWeapon(target);
-    if(index<0 || !p->GetWeapon(index)->WeaponType || p->GetFireError(target,index,false)!=FireError::OK)return 0;
+    // The game's last GetFireError parameter enables the weapon range check.
+    if(index<0 || !p->GetWeapon(index)->WeaponType || p->GetFireError(target,index,true)!=FireError::OK)return 0;
     AircraftExt::Fetch(p)->CurrentAircraftWeaponIndex=index;
-    p->ShouldLoseAmmo=true;
+    p->ShouldLoseAmmo = p->Ammo > 0;
     const int delay=std::max(1,p->GetROF(index));
     AircraftExt::FireWeapon(p,target);
     return delay;

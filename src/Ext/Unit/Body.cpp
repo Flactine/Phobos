@@ -366,6 +366,19 @@ bool UnitExt::CanDeployIntoBuilding(UnitClass* pThis, bool noDeploysIntoDefaultV
 
 UnitTypeClass* UnitExt::GetUnitTypeExtra(UnitClass* pUnit, UnitTypeExt* pData)
 {
+	if (pData->Image_Condition != TechnoTypeExt::ImageCondition::Health)
+	{
+		const int index = pData->GetImageConditionIndex(pUnit);
+		if (index >= 0 && static_cast<size_t>(index) < pData->WaterImage_Types.size()
+			&& pUnit->GetCell()->LandType == LandType::Water && !pUnit->OnBridge)
+		{
+			const auto pImage = pData->WaterImage_Types[index];
+			if (pData->IsCompatibleImage(pImage))
+				return pImage;
+		}
+		return static_cast<UnitTypeClass*>(pData->GetImageAt(index));
+	}
+
 	if (pUnit->IsGreenHP())
 	{
 		return nullptr;

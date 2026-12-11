@@ -90,8 +90,22 @@ void UnitTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->NoTurret_TrackTarget.Read(exINI, pSection, "NoTurret.TrackTarget");
 	this->WaterImage_ConditionYellow.Read(exINI, pSection, "WaterImage.ConditionYellow");
 	this->WaterImage_ConditionRed.Read(exINI, pSection, "WaterImage.ConditionRed");
+	this->WaterImage_Types.Read(exINI, pSection, "WaterImage.Types");
 
-	this->NeedDamagedImage |= this->WaterImage_ConditionYellow.isset() || this->WaterImage_ConditionRed.isset();
+	if (this->Image_Condition == ImageCondition::Health)
+	{
+		this->NeedDamagedImage |= this->WaterImage_ConditionYellow.isset() || this->WaterImage_ConditionRed.isset();
+	}
+	else
+	{
+		std::vector<std::string> entries;
+		const bool complete = !exINI.ParseStringList(entries, pSection, "WaterImage.Types") || entries.size() == this->WaterImage_Types.size();
+		if (!complete || (!this->WaterImage_Types.empty() && this->WaterImage_Types.size() != this->Image_Types.size()))
+		{
+			Debug::INIParseFailed(pSection, "WaterImage.Types", "<list>", "Must have the same number of valid entries as Image.Types");
+			this->WaterImage_Types.clear();
+		}
+	}
 
 	this->TurretResponse.Read(exINI, pSection, "TurretResponse");
 	this->Deploy_SkipPassengerUnload.Read(exINI, pSection, "Deploy.SkipPassengerUnload");
@@ -209,6 +223,7 @@ void UnitTypeExt::Serialize(T& Stm)
 		.Process(this->NoTurret_TrackTarget)
 		.Process(this->WaterImage_ConditionYellow)
 		.Process(this->WaterImage_ConditionRed)
+		.Process(this->WaterImage_Types)
 		.Process(this->FireUp)
 		.Process(this->FireUp_ResetInRetarget)
 		.Process(this->TurretResponse)

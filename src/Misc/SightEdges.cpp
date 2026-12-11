@@ -1,5 +1,8 @@
 #include "SightEdges.h"
+#include <BuildingClass.h>
+#include <BuildingTypeClass.h>
 #include <CellClass.h>
+#include <HouseClass.h>
 #include <Surface.h>
 #include <MapClass.h>
 #include <ScenarioClass.h>
@@ -16,6 +19,7 @@ namespace
 	std::bitset<MapClass::MaxCells> Queued;
 	std::vector<unsigned> Pending;
 	unsigned Reports = 0;
+	unsigned CaptureReports = 0;
 
 	CellClass* RealCell(int x, int y)
 	{
@@ -121,10 +125,49 @@ void SightEdges::Clear()
 	Pending.clear();
 	Queued.reset();
 	Reports = 0;
+	CaptureReports = 0;
 }
 
 void SightEdges::ReportConfiguration()
 {
-	Debug::Log("[SightEdges] revision=2 state=ready backend=native-final-edges-mask pid=%lu tick=%lu\n",
+	Debug::Log("[SightEdges] revision=3 state=ready backend=native-final-edges-mask capture-local=1 pid=%lu tick=%lu\n",
 		GetCurrentProcessId(), GetTickCount());
+}
+
+// BuildingClass::Captured has already run UpdateSight. Change only the
+// argument to the native redraw call. Zero still wakes tactical rendering.
+DEFINE_HOOK(0x448D90, BuildingClass_Captured_LocalRedraw, 0x5)
+{
+	auto* building = R->ESI<BuildingClass*>();
+	auto* tactical = TacticalClass::Instance;
+	if (!Unsorted::ScenarioStarted || !tactical || !building->IsOnMap || building->InLimbo
+		|| building->Owner != HouseClass::CurrentPlayer || MapClass::Instance.Bitfield
+		|| tactical->TacticalPos != tactical->LastTacticalPos
+		|| tactical->VisibleCellCount >= 799 || Pending.size() >= 799)
+		return 0;
+
+	const auto* type = building->Type;
+	// These buildings can change visibility or linked object art outside the
+	// building's own bounds during capture. Keep their tactical redraw.
+	if (type->SpySat || type->GapGenerator || type->CloakGenerator || type->ConstructionYard
+		|| type->LaserFencePost || type->WeaponsFactory || building->BunkerLinkedItem)
+		return 0;
+
+	RectangleStruct bounds {};
+	building->GetRenderDimensions(&bounds);
+	if (bounds.Width <= 0 || bounds.Height <= 0)
+		return 0;
+
+	// The owner's art uses the building's native render rectangle. The reveal
+	// callbacks queue changed cells and their shroud/fog edges for Flush().
+	tactical->RegisterDirtyArea(bounds, true);
+	R->Stack<unsigned>(0x0, 0u);
+	if (CaptureReports < 24)
+	{
+		++CaptureReports;
+		Debug::Log("[SightEdges] revision=3 phase=capture-local building=%u queued=%u bounds=%d,%d,%d,%d frame=%d pid=%lu tick=%lu\n",
+			building->UniqueID, unsigned(Pending.size()), bounds.X, bounds.Y, bounds.Width, bounds.Height,
+			Unsorted::CurrentFrame, GetCurrentProcessId(), GetTickCount());
+	}
+	return 0;
 }

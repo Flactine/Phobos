@@ -181,7 +181,7 @@ bool KeepsProductionAccess(HouseClass* house,BuildingTypeClass* product,CellStru
     }
     return true;
 }
-bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spacing) {
+bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spacing,bool allowClearance=false) {
     using namespace AIFailureDiagnostics;
     auto& map=MapClass::Instance;
     if(at==CellStruct::Empty || !map.IsWithinUsableArea(at,false))return Rejected(Reject::Outside, at);
@@ -207,7 +207,7 @@ bool Candidate(HouseClass* house,BuildingTypeClass* type,CellStruct at,int spaci
         if(!withinNavalRange)return Rejected(Reject::YardRange, at);
     }
     if(!AIConstructionPlanner::IsAreaFree(house,type,at,spacing))return false;
-    if(!type->CanCreateHere(at,house))return Rejected(Reject::NativeFoundation,at);
+    if(!allowClearance && !type->CanCreateHere(at,house))return Rejected(Reject::NativeFoundation,at);
     if(!type->Naval && std::abs(level-int(target->Level))>=3)return Rejected(Reject::Level,at);
     if(!type->Naval && !reinterpret_cast<Proximity>(0x50B760)(house,type,&at))return Rejected(Reject::Proximity,at);
     if(!KeepsProductionAccess(house,type,at,w,h))return Rejected(Reject::Exit,at);
@@ -273,6 +273,10 @@ bool AIConstructionPlanner::Searching(HouseClass* house,int type) {
     for(const auto& search:HouseExt::Fetch(house)->AIConstructionSearches)
         if(search.Type==type)return search.Result==SiteResult::Pending;
     return false;
+}
+bool AIConstructionPlanner::DefenseSiteReady(HouseClass* house, BuildingTypeClass* type, CellStruct at, bool allowClearance)
+{
+    return Candidate(house,type,at,0,allowClearance);
 }
 bool AIConstructionPlanner::RelocateDefense(HouseClass* house, BuildingTypeClass* type, CellStruct anchor, int attempt, CellStruct& out)
 {

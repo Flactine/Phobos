@@ -75,7 +75,11 @@ namespace
 		unsigned ConverterChanges = 0;
 		unsigned DirtyRegions = 0;
 		unsigned ClippedBatches = 0;
+		unsigned AmbientSteps = 0;
+		unsigned Retints = 0;
 		LONGLONG Ticks = 0;
+		LONGLONG RecalcTicks = 0;
+		LONGLONG RecalcPeak = 0;
 		DWORD Since = 0;
 	} Stats;
 
@@ -288,14 +292,16 @@ namespace
 			Stats.Since = now;
 		if (now - Stats.Since < 5000)
 			return;
-		if (Stats.Batches || Stats.AmbientCells)
+		if (Stats.Batches || Stats.AmbientCells || Stats.AmbientSteps || Stats.Retints)
 		{
 			LARGE_INTEGER frequency {};
 			QueryPerformanceFrequency(&frequency);
 			const double batchMs = frequency.QuadPart ? 1000.0 * Stats.Ticks / frequency.QuadPart : 0.0;
-			Debug::Log("[Lighting] batches=%u sourceChecks=%u cellDeltas=%u localCells=%u ambientCells=%u paletteChanges=%u batchMs=%.2f dirtyRegions=%u offscreenBatches=%u\n",
+			Debug::Log("[Lighting] batches=%u sourceChecks=%u cellDeltas=%u localCells=%u ambientCells=%u paletteChanges=%u batchMs=%.2f dirtyRegions=%u offscreenBatches=%u ambient-steps=%u retints=%u cell-recalc-ms=%.3f cell-recalc-peak-ms=%.3f pid=%lu tick=%lu\n",
 				Stats.Batches, Stats.SourcesRead, Stats.Deltas, Stats.LocalCells, Stats.AmbientCells,
-				Stats.ConverterChanges, batchMs, Stats.DirtyRegions, Stats.ClippedBatches);
+				Stats.ConverterChanges, batchMs, Stats.DirtyRegions, Stats.ClippedBatches,
+				Stats.AmbientSteps, Stats.Retints, frequency.QuadPart ? 1000.0 * Stats.RecalcTicks / frequency.QuadPart : 0.0,
+				frequency.QuadPart ? 1000.0 * Stats.RecalcPeak / frequency.QuadPart : 0.0, GetCurrentProcessId(), now);
 		}
 		Stats = {};
 		Stats.Since = now;
@@ -348,11 +354,23 @@ namespace
 		return CacheValid && !deferred && Supported(ReadGeometry(light), ReadChannels(light));
 	}
 
-	DWORD Recalculate(DWORD after)
+	DWORD Recalculate(DWORD after, bool ambientStep)
 	{
 		// Retain the engine's synchronous scalar update. Only the extra
 		// LightConvert rebuild is deferred until a cell is drawn.
+		const bool measure = Phobos::Config::LightConvert_AutoFix && Ready();
+		LARGE_INTEGER start {}, end {};
+		if (measure)
+			QueryPerformanceCounter(&start);
 		reinterpret_cast<void(__fastcall*)(MapClass*)>(0x4AE4C0)(&MapClass::Instance);
+		if (measure)
+		{
+			QueryPerformanceCounter(&end);
+			const auto elapsed = end.QuadPart - start.QuadPart;
+			Stats.RecalcTicks += elapsed;
+			Stats.RecalcPeak = std::max(Stats.RecalcPeak, elapsed);
+			++(ambientStep ? Stats.AmbientSteps : Stats.Retints);
+		}
 		if (Phobos::Config::LightConvert_AutoFix)
 			UpdateAmbientVersion();
 		return after;
@@ -381,12 +399,12 @@ void LightConv_Reset()
 
 DEFINE_HOOK(0x53ADDB, LightConv_Recalc, 0x5)
 {
-	return Recalculate(0x53ADE0);
+	return Recalculate(0x53ADE0, false);
 }
 
 DEFINE_HOOK(0x55B4C6, LightConv_Step, 0x5)
 {
-	return Recalculate(0x55B4CB);
+	return Recalculate(0x55B4CB, true);
 }
 
 DEFINE_HOOK(0x67E6C4, LightConv_LoadReady, 0x6)

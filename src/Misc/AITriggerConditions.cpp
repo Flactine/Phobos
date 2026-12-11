@@ -269,14 +269,18 @@ namespace
             if (!n.Valid) Error(n.ID, "invalid-type-subtype-house-object-operator-or-value");
         }
         for (int i = 0; i < int(Nodes.size()); ++i) Validate(i, 0);
-        for (const auto& [id, p] : Bindings)
+        // The empty ID stores the rules-wide policy in the existing serialized
+        // bindings. A registered trigger always has a nonempty ID.
+        const bool respectAll = Bindings.contains("");
+        const Properties empty;
+        unsigned checked = 0;
+        for (const auto* trigger : AITriggerTypeClass::Array)
         {
-            // Other INI systems may also use a key called Conditions. A section
-            // binds here only when its ID belongs to a registered AITrigger.
-            bool registered = false;
-            for (const auto* trigger : AITriggerTypeClass::Array)
-                if (!_stricmp(trigger->ID, id.c_str())) { registered = true; break; }
-            if (!registered) continue;
+            if (!trigger || !trigger->ID[0]) continue;
+            const auto id = Key(trigger->ID);
+            const auto binding = Bindings.find(id);
+            if (binding == Bindings.end() && !respectAll) continue;
+            const auto& p = binding == Bindings.end() ? empty : binding->second;
             Binding b;
             const auto& condition = Get(p, "Conditions");
             b.Replace = p.contains("Conditions") && condition != "<NONE>";
@@ -287,6 +291,8 @@ namespace
                 else b.Root = root->second;
             }
             if (p.contains("RespectTechLevel") && !Boolean(Get(p, "RespectTechLevel"), b.Respect)) b.Valid = false;
+            b.Respect |= respectAll;
+            checked += unsigned(b.Respect);
             if (p.contains("TechLevel.Min") && (!Integer(Get(p, "TechLevel.Min"), b.Minimum) || b.Minimum < 0)) b.Valid = false;
             if (p.contains("TechLevel.Max") && (!Integer(Get(p, "TechLevel.Max"), b.Maximum) || b.Maximum < -1)) b.Valid = false;
             if (b.Maximum >= 0 && b.Maximum < b.Minimum) b.Valid = false;
@@ -298,9 +304,10 @@ namespace
                 Debug::Log("[AITriggerConditions] revision=1 phase=bound trigger=%s valid=%d respect-tech=%d raw-tech=%d minimum=%d maximum=%d replace=%d condition=%s\n",
                     id.c_str(), int(b.Valid), int(b.Respect), b.RawMinimum, b.Minimum, b.Maximum, int(b.Replace), condition.c_str());
         }
-        Debug::Log("[AITriggerConditions] revision=1 state=%s roots=%u subtypes=%u nodes=%u bindings=%u errors=%u pid=%lu tick=%lu\n",
+        Debug::Log("[AITriggerConditions] revision=2 state=%s roots=%u subtypes=%u nodes=%u bindings=%u respect-all=%d tech-checked=%u errors=%u pid=%lu tick=%lu\n",
             ConfigReports ? "partial-invalid-config" : (CompiledBindings.empty() ? "disabled" : "ready"),
-            unsigned(Roots.size()), unsigned(Subtypes.size()), unsigned(Nodes.size()), unsigned(Bindings.size()), ConfigReports,
+            unsigned(Roots.size()), unsigned(Subtypes.size()), unsigned(Nodes.size()), unsigned(CompiledBindings.size()),
+            respectAll, checked, ConfigReports,
             GetCurrentProcessId(), GetTickCount());
     }
 
@@ -437,6 +444,12 @@ namespace
 
 void AITriggerConditions::LoadRules(CCINIClass* ini)
 {
+    constexpr auto respectAll = "AITrigger.RespectTechLevel";
+    if (ini->Exists("AI", respectAll))
+    {
+        if (ini->ReadBool("AI", respectAll, false)) Bindings[""][respectAll] = "YES";
+        else Bindings.erase("");
+    }
     Registry(ini, "Conditions", Roots);
     Registry(ini, "Subtype", Subtypes);
     constexpr const char* nodeKeys[] {"Type", "Subtype", "House", "Object", "Operator", "Value", "Route"};

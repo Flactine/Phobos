@@ -37,7 +37,8 @@ void AircraftExt::FireWeapon(AircraftClass* pThis, AbstractClass* pTarget)
 
 			if (pWeaponExt->Strafing_UseAmmoPerShot.Get(RulesExt::Global()->Strafing_UseAmmoPerShot))
 			{
-				pThis->Ammo--;
+				if (pThis->Ammo > 0)
+					pThis->Ammo--;
 				pThis->ShouldLoseAmmo = false;
 
 				if (!pThis->Ammo)
@@ -198,6 +199,13 @@ AircraftTypeClass* AircraftExt::GetAircraftTypeExtra(AircraftClass* pAircraft)
 {
 	auto const pType = pAircraft->Type;
 	auto const pData = AircraftTypeExt::Fetch(pType);
+
+	if (pData->Image_Condition != TechnoTypeExt::ImageCondition::Health)
+	{
+		if (auto const pImage = pData->GetImageAt(pData->GetImageConditionIndex(pAircraft)))
+			return static_cast<AircraftTypeClass*>(pImage);
+		return pType;
+	}
 
 	if (!pData->NeedDamagedImage || pAircraft->IsGreenHP())
 	{

@@ -313,7 +313,8 @@ void HouseExt::UpdateAIDefenseProduction()
 		// 基地计划的节点坐标可能落在可视边界之外：在该位置放置的建筑会成为
 		// 不可见、不可选中、无法被攻击的"幽灵建筑"，使战败计数永远无法归零。
 		// (-1,-1) 是原版重建任务哨兵，由 UnitFromFactory 从工厂出口找位，不受影响。
-		const bool managed = AIConstructionPlanner::Manages(pThis,pType);
+		const bool managed = AIConstructionPlanner::Manages(pThis,pType)
+			&& this->AIDefenseNodeCoords != CellStruct{-1,-1};
 		if (!managed && this->AIDefenseNodeCoords.X != -1 && this->AIDefenseNodeCoords.Y != -1
 			&& !MapClass::Instance.IsWithinUsableArea(this->AIDefenseNodeCoords, false))
 		{
@@ -329,12 +330,13 @@ void HouseExt::UpdateAIDefenseProduction()
 		// OnDetach clears our pointer; do not dereference pFactory after this call.
 		const auto planned = this->AIDefenseNodeCoords;
 		auto site = planned;
-		const bool invalidSite = planned==CellStruct::Empty || !MapClass::Instance.IsWithinUsableArea(planned,false);
-        const bool relocate = managed && (invalidSite || this->AIDefensePlaceAttempts>0);
+		const bool clearingSite = this->Combat.Type==pType && this->Combat.TopLeft==planned;
+		const bool relocate = managed && !clearingSite && (this->AIDefensePlaceAttempts>0
+			|| !AIConstructionPlanner::DefenseSiteReady(pThis,pType,planned,true));
         bool hasSite = true;
         if (relocate)
         {
-            const int pass=this->AIDefensePlaceAttempts+int(invalidSite);
+            const int pass=std::max(1,this->AIDefensePlaceAttempts);
             if(pass<DualBuildingTemp::MaxPlaceAttempts)
                 hasSite=AIConstructionPlanner::RelocateDefense(pThis,pType,planned,pass,site);
             else
@@ -346,7 +348,9 @@ void HouseExt::UpdateAIDefenseProduction()
         }
         const int attempt=this->AIDefensePlaceAttempts;
         const bool placed=hasSite && DualBuildingTemp::PlaceDefense(pThis,pType,site);
-        if(hasSite && !placed)AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::Native,site);
+        const bool movingBlocker = !placed && hasSite && this->Combat.Type==pType
+            && this->Combat.TopLeft==site && this->Combat.Timer.HasTimeLeft();
+        if(hasSite && !placed && !movingBlocker)AIFailureDiagnostics::Rejected(AIFailureDiagnostics::Reject::Native,site);
         AIPermanentDefense::Placement(pThis,pType,product,planned,hasSite?site:CellStruct::Empty,attempt,placed);
         if (placed)
 		{
@@ -363,6 +367,21 @@ void HouseExt::UpdateAIDefenseProduction()
 			if (relocate)AIBaseGrowth::RecordSite(pThis,pType,site);
 			if (this->AIDefenseFactory && ConstructionInterop::FactoryState(this->AIDefenseFactory))return;
 			this->ClearAIDefenseFactory();
+		}
+		else if(managed && movingBlocker)
+		{
+			if (site != planned)
+			{
+				for (auto& node : pThis->Base.BaseNodes)
+					if (node.BuildingTypeIndex == defIdx && node.MapCoords == planned)
+					{
+						node.MapCoords = site;
+						break;
+					}
+				this->AIDefenseNodeCoords = site;
+			}
+			diagnostic.Finish("waiting-for-site-clearance");
+			this->AIDefenseNextPlaceFrame = Unsorted::CurrentFrame + 8;
 		}
 		else if(AIConstructionPlanner::Manages(pThis,pType) && AIConstructionPlanner::Deferred(pThis,defIdx))
 		{
@@ -391,7 +410,7 @@ void HouseExt::UpdateAIDefenseProduction()
 	DualBuildingTemp::DispatchPrepared(pThis);
 }
 
-bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
+bool HouseExt::TryStartAIDefenseProduction(BaseNodeClass& node)
 {
 	auto const pThis = this->OwnerObject();
 	if (!DualBuildingTemp::UsesDefenseLine(pThis) || pThis->Defeated || pThis->ConYards.Count <= 0
@@ -435,10 +454,21 @@ bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
         AIPermanentDefense::Trace(pThis,pType,"funds-delayed");return false;
 	}
 
-	// The caller has already run native node selection, defense-marker expansion
-	// and power insertion. Do not repeat IsValidBaseNode or repick its coordinates.
+	// Keep native node and tech selection. Revalidate this concrete foundation
+	// before charging, since prepared nodes may have waited behind another job.
+	auto site=node.MapCoords;
+	if (AIConstructionPlanner::Manages(pThis,pType) && site!=CellStruct{-1,-1}
+		&& !AIConstructionPlanner::DefenseSiteReady(pThis,pType,site))
+	{
+		if (AIConstructionPlanner::FindSite(pThis,pType,site)!=AIConstructionPlanner::SiteResult::Found)
+		{
+			this->AIDefenseNextPlaceFrame = Unsorted::CurrentFrame + 8;
+			AIPermanentDefense::Trace(pThis,pType,"dispatch-awaiting-site");
+			return false;
+		}
+	}
 	this->ProducingDefenseBuildingTypeIndex = node.BuildingTypeIndex;
-	this->AIDefenseNodeCoords = node.MapCoords;
+	this->AIDefenseNodeCoords = site;
 	this->AIDefensePlaceAttempts = 0;
 	auto const pFactory = GameCreate<FactoryClass>();
 	if (!pFactory->DemandProduction(pType, pThis, false))
@@ -449,6 +479,7 @@ bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
 	}
 
 	this->AIDefenseFactory = pFactory;
+	node.MapCoords = site;
 	pThis->SetPrimaryFactory(pFactory, AbstractType::BuildingType, false, BuildCat::Combat);
 	pFactory->Unsuspend(false);
     AIPermanentDefense::Trace(pThis,pType,"production-accepted");
@@ -457,6 +488,10 @@ bool HouseExt::TryStartAIDefenseProduction(const BaseNodeClass& node)
 
 void HouseExt::ClearAIDefenseFactory()
 {
+	const int defense = this->ProducingDefenseBuildingTypeIndex;
+	if(defense>=0 && defense<BuildingTypeClass::Array.Count && this->Combat.Type==BuildingTypeClass::Array[defense]
+		&& this->Combat.TopLeft==this->AIDefenseNodeCoords)
+		this->Combat = {};
 	auto const pFactory = this->AIDefenseFactory;
 	if (pFactory)
 	{

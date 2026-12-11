@@ -11,6 +11,7 @@
 #include <Misc/AIBaseGrowth.h>
 
 #include <Ext/Aircraft/Body.h>
+#include <Ext/SWType/AirCluster.h>
 #include <Ext/Scenario/Body.h>
 #include "Ext/Techno/Body.h"
 #include "Ext/Building/Body.h"
@@ -22,6 +23,7 @@
 
 #include <unordered_map>
 #include <algorithm>
+#include <bit>
 #include <utility>
 
 // Trigger power recalculation on gain/loss of any techno, not just buildings.
@@ -413,6 +415,7 @@ DEFINE_HOOK(0x65EB8D, HouseClass_SendSpyPlane_PlaceAircraft, 0x6)
 	GET(CellStruct const, edgeCell, EDI);
 
 	const bool result = AircraftExt::PlaceReinforcementAircraft(pAircraft, CellClass::Cell2Coord(edgeCell));
+	AirCluster::TraceDispatch(pAircraft, result);
 
 	return result ? SkipGameCode : SkipGameCodeNoSuccess;
 }
@@ -850,14 +853,32 @@ DEFINE_HOOK(0x508E17, HouseClass_UpdateRadar_FreeRadar, 0x8)
 	return Continue;
 }
 
-// WW calculates the distance from pThis to pThis ...
+// The native loop reads the attacker's base for both sides of the distance.
 DEFINE_HOOK(0x4FD635, HouseClass_UpdateAI_DistCalcFix, 0x5)
 {
-	enum { SkipGameCode = 0x4FD657 };
+	enum { UseCandidateCenter = 0x4FD657, SkipCandidate = 0x4FD6FE };
+	GET(HouseClass*, pThis, EBX);
 	GET(HouseClass*, pTargetHouse, ESI);
-	auto baseMapCrd = pTargetHouse->BaseCenter == CellStruct::Empty ? pTargetHouse->BaseSpawnCell : pTargetHouse->BaseCenter;
-	R->EAX(*(int*)&baseMapCrd);
-	return SkipGameCode;
+	GET(HouseClass*, pClosestHouse, EBP);
+	const auto& center = pTargetHouse->GetBaseCenter();
+	if (center == CellStruct::Empty || pTargetHouse->IsInitiallyObserver())
+		return SkipCandidate;
+
+	if (pClosestHouse && RulesExt::Global()->AIAngerOnAlly)
+	{
+		const bool candidateIsAlly = pThis->IsAlliedWith(pTargetHouse);
+		const bool closestIsAlly = pThis->IsAlliedWith(pClosestHouse);
+		if (candidateIsAlly && !closestIsAlly)
+			return SkipCandidate;
+
+		// AddAnger cannot select an ally as the active enemy. Keep allies as a
+		// fallback for AIAngerOnAlly, but let the first enemy replace that fallback.
+		if (!candidateIsAlly && closestIsAlly)
+			R->EDI(INT_MAX);
+	}
+
+	R->EAX(std::bit_cast<DWORD>(center));
+	return UseCandidateCenter;
 }
 
 // Replace game function.
