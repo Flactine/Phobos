@@ -755,6 +755,42 @@ void AttachEffectClass::PlayExpireAnim(ExpireWeaponCondition condition, bool ign
 	this->CreateOneShotAnim(pType->ExpireAnim);
 }
 
+void AttachEffectClass::AddNextAttachEffectParams(ExpireWeaponCondition condition, std::vector<AENextParams>& nextEffects) const
+{
+	const auto pType = this->Type;
+
+	if (!pType || !pType->NextAttachEffect || (pType->NextAttachEffect_TriggerOn & condition) == ExpireWeaponCondition::None)
+		return;
+
+	// Mirrors ExpireAnim.CumulativeOnlyOnce: a cumulative type only chains once, when
+	// the last active instance of it ends.
+	if (pType->Cumulative && pType->NextAttachEffect_CumulativeOnlyOnce && this->HasOtherActiveSameType())
+		return;
+
+	nextEffects.emplace_back(pType->NextAttachEffect, pType->NextAttachEffect_DurationOverride, this->Invoker, this->InvokerHouse, this->Source);
+}
+
+void AttachEffectClass::ApplyNextAttachEffects(TechnoClass* pTarget, std::vector<AENextParams> const& nextEffects)
+{
+	if (!pTarget || nextEffects.empty())
+		return;
+
+	for (auto const& info : nextEffects)
+	{
+		AEAttachInfoTypeClass attachInfo;
+		attachInfo.AttachTypes.push_back(info.Type);
+
+		// Zero means no override, matching AttachEffect.DurationOverrides. Negative
+		// values keep the chained effect for an indefinite duration.
+		if (info.DurationOverride != 0)
+			attachInfo.DurationOverrides.push_back(info.DurationOverride);
+
+		// Attached the same way a Warhead attaches effects: the chained effect uses its
+		// own Duration, keeps the original invoker and source, and does not recreate.
+		AttachEffectClass::Attach(pTarget, info.InvokerHouse, info.Invoker, info.Source, attachInfo, false, false);
+	}
+}
+
 bool AttachEffectClass::HasOtherActiveSameType() const
 {
 	if (!this->Techno)
@@ -1493,6 +1529,7 @@ int AttachEffectClass::RemoveAllOfType(AttachEffectTypeClass* pType, TechnoClass
 	auto const targetAEs = &pTargetExt->AttachedEffects;
 	std::vector<std::unique_ptr<AttachEffectClass>>::iterator it;
 	std::vector<AEWeaponParams> expireWeapons;
+	std::vector<AENextParams> nextEffects;
 	std::set<AttachEffectTypeClass*> cumulativeAnimTypes;
 
 	for (it = targetAEs->begin(); it != targetAEs->end(); )
@@ -1507,6 +1544,7 @@ int AttachEffectClass::RemoveAllOfType(AttachEffectTypeClass* pType, TechnoClass
 			detachedCount++;
 			attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Remove, expireWeapons, stackCount != 1);
 			attachEffect->PlayExpireAnim(ExpireWeaponCondition::Remove);
+			attachEffect->AddNextAttachEffectParams(ExpireWeaponCondition::Remove, nextEffects);
 
 			if (pType->Cumulative && pType->CumulativeAnimations.size() > 0)
 				cumulativeAnimTypes.insert(pType);
@@ -1541,6 +1579,8 @@ int AttachEffectClass::RemoveAllOfType(AttachEffectTypeClass* pType, TechnoClass
 		if (pTargetExt->UpdateCumulativeAttachEffects(type, true))
 			updateAnim = true;
 	}
+
+	AttachEffectClass::ApplyNextAttachEffects(pTarget, nextEffects);
 
 	auto const coords = pTarget->GetCoords();
 

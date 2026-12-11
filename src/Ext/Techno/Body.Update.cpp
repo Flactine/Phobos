@@ -1203,6 +1203,7 @@ void TechnoExt::UpdateAttachEffects()
 	bool requiresUpdateAnim = false;
 	std::vector<std::unique_ptr<AttachEffectClass>>::iterator it;
 	std::vector<AEWeaponParams> expireWeapons;
+	std::vector<AENextParams> nextEffects;
 	std::set<AttachEffectTypeClass*> cumulativeAnimTypes;
 
 	for (it = this->AttachedEffects.begin(); it != this->AttachedEffects.end(); )
@@ -1277,16 +1278,19 @@ void TechnoExt::UpdateAttachEffects()
 			{
 				attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Remove, expireWeapons);
 				attachEffect->PlayExpireAnim(ExpireWeaponCondition::Remove);
+				attachEffect->AddNextAttachEffectParams(ExpireWeaponCondition::Remove, nextEffects);
 			}
 			else if (hasExpired)
 			{
 				attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Expire, expireWeapons);
 				attachEffect->PlayExpireAnim(ExpireWeaponCondition::Expire);
+				attachEffect->AddNextAttachEffectParams(ExpireWeaponCondition::Expire, nextEffects);
 			}
 			else if (shouldDiscard)
 			{
 				attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Discard, expireWeapons);
 				attachEffect->PlayExpireAnim(ExpireWeaponCondition::Discard);
+				attachEffect->AddNextAttachEffectParams(ExpireWeaponCondition::Discard, nextEffects);
 			}
 
 			if (!lostPassenger && shouldDiscard && attachEffect->ResetIfRecreatable())
@@ -1338,6 +1342,8 @@ void TechnoExt::UpdateAttachEffects()
 		AttachEffectClass::Attach(pThis, pPassenger->Owner, pPassenger, pPassenger, passengerAttachInfo, false, false, true);
 	}
 
+	AttachEffectClass::ApplyNextAttachEffects(pThis, nextEffects);
+
 	auto const coords = pThis->GetCoords();
 
 	for (auto const& info : expireWeapons)
@@ -1354,6 +1360,7 @@ void TechnoExt::UpdateSelfOwnedAttachEffects()
 	auto const pTechnoType = pTypeExt->OwnerObject();
 	std::vector<std::unique_ptr<AttachEffectClass>>::iterator it;
 	std::vector<AEWeaponParams> expireWeapons;
+	std::vector<AENextParams> nextEffects;
 	bool requiresRecalc = false;
 	bool requiresAnimUpdate = false;
 
@@ -1377,6 +1384,7 @@ void TechnoExt::UpdateSelfOwnedAttachEffects()
 
 			attachEffect->AddExpireWeaponParams(ExpireWeaponCondition::Expire, expireWeapons);
 			attachEffect->PlayExpireAnim(ExpireWeaponCondition::Expire);
+			attachEffect->AddNextAttachEffectParams(ExpireWeaponCondition::Expire, nextEffects);
 			it = this->AttachedEffects.erase(it);
 		}
 		else
@@ -1384,6 +1392,8 @@ void TechnoExt::UpdateSelfOwnedAttachEffects()
 			it++;
 		}
 	}
+
+	AttachEffectClass::ApplyNextAttachEffects(pThis, nextEffects);
 
 	auto const coords = pThis->GetCoords();
 

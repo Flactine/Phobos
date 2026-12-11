@@ -34,7 +34,8 @@ enum class DiscardCondition : unsigned int
 
 MAKE_ENUM_FLAGS(DiscardCondition);
 
-// AE end-of-effect condition. Shared by ExpireWeapon.TriggerOn and ExpireAnim.TriggerOn.
+// AE end-of-effect condition. Shared by ExpireWeapon.TriggerOn, ExpireAnim.TriggerOn
+// and NextAttachEffect.TriggerOn.
 enum class ExpireWeaponCondition : unsigned char
 {
 	None = 0x0,
@@ -101,6 +102,10 @@ public:
 	Valueable<AnimTypeClass*> ExpireAnim;
 	Valueable<ExpireWeaponCondition> ExpireAnim_TriggerOn;
 	Valueable<bool> ExpireAnim_CumulativeOnlyOnce;
+	Valueable<AttachEffectTypeClass*> NextAttachEffect;
+	Valueable<int> NextAttachEffect_DurationOverride;
+	Valueable<ExpireWeaponCondition> NextAttachEffect_TriggerOn;
+	Valueable<bool> NextAttachEffect_CumulativeOnlyOnce;
 	Valueable<WeaponTypeClass*> ExpireWeapon;
 	Valueable<ExpireWeaponCondition> ExpireWeapon_TriggerOn;
 	Valueable<bool> ExpireWeapon_CumulativeOnlyOnce;
@@ -216,6 +221,10 @@ public:
 		, ExpireAnim {}
 		, ExpireAnim_TriggerOn { ExpireWeaponCondition::Expire }
 		, ExpireAnim_CumulativeOnlyOnce { false }
+		, NextAttachEffect {}
+		, NextAttachEffect_DurationOverride { 0 }
+		, NextAttachEffect_TriggerOn { ExpireWeaponCondition::Expire }
+		, NextAttachEffect_CumulativeOnlyOnce { false }
 		, ExpireWeapon {}
 		, ExpireWeapon_TriggerOn { ExpireWeaponCondition::Expire }
 		, ExpireWeapon_CumulativeOnlyOnce { false }
@@ -402,6 +411,34 @@ struct AEWeaponParams
 		Weapon { pWeapon }
 		, Invoker { pInvoker }
 		, InvokerHouse { pInvokerHouse }
+	{
+	}
+};
+
+// Container for the AttachEffect attached when another one ends.
+struct AENextParams
+{
+	AttachEffectTypeClass* Type;
+	int DurationOverride;
+	TechnoClass* Invoker;
+	HouseClass* InvokerHouse;
+	AbstractClass* Source;
+
+	AENextParams() :
+		Type {}
+		, DurationOverride { 0 }
+		, Invoker {}
+		, InvokerHouse {}
+		, Source {}
+	{
+	}
+
+	AENextParams(AttachEffectTypeClass* pType, int durationOverride, TechnoClass* pInvoker, HouseClass* pInvokerHouse, AbstractClass* pSource) :
+		Type { pType }
+		, DurationOverride { durationOverride }
+		, Invoker { pInvoker }
+		, InvokerHouse { pInvokerHouse }
+		, Source { pSource }
 	{
 	}
 };
