@@ -50,6 +50,7 @@ InsigniaFrame=-1                         ; int, frame of insignia shp (zero-base
 InsigniaFrame.Rookie=-1                  ; int, frame of insignia shp (zero-based) or -1 for default
 InsigniaFrame.Veteran=-1                 ; int, frame of insignia shp (zero-based) or -1 for default
 InsigniaFrame.Elite=-1                   ; int, frame of insignia shp (zero-based) or -1 for default
+InsigniaFrames=-1,-1,-1                  ; int, frames of insignia shp (zero-based) or -1 for default, in order of rookie, veteran and elite; used when the matching InsigniaFrame tag is not set
 
 [SOMETECHNO]                             ; TechnoType
 InsigniaType=                            ; InsigniaType

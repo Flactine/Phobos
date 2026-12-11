@@ -310,7 +310,8 @@ public:
 
 		Vector3D<int> GetFrames() const
 		{
-			return this->Type ? Vector3D<int> {-1, -1, -1} : this->Frames;
+			const auto pType = this->Type.Get();
+			return (pType ? pType->Frames : this->Frames).Get();
 		}
 
 		bool Load(PhobosStreamReader& stm, bool registerForChange);

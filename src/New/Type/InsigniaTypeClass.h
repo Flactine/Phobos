@@ -12,6 +12,7 @@ public:
 	CustomPalette Palette_Veteran;
 	CustomPalette Palette_Elite;
 	Promotable<int> Frame;
+	Valueable<Vector3D<int>> Frames;
 
 	InsigniaTypeClass(const char* const pTitle) : Enumerable<InsigniaTypeClass>(pTitle)
 		, Shape {}
@@ -20,6 +21,7 @@ public:
 		, Palette_Veteran { CustomPalette::PaletteMode::Temperate }
 		, Palette_Elite { CustomPalette::PaletteMode::Temperate }
 		, Frame { -1 }
+		, Frames { { -1, -1, -1 } }
 	{ }
 
 	void LoadFromINI(CCINIClass* pINI);

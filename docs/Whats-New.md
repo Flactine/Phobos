@@ -2,6 +2,10 @@
 
 This page lists the history of changes across stable Phobos releases and also all the stuff that requires modders to change something in their mods to accommodate.
 
+## Mix-ECpack insignia frames
+
+- `InsigniaType` now accepts the `InsigniaFrames` shorthand to set the insignia frames for rookie, veteran and elite in one tag, matching TechnoTypes. `InsigniaFrame` and `InsigniaFrame.Rookie/Veteran/Elite` still take priority, and `InsigniaFrame` itself remains a single frame index. A comma-separated `InsigniaFrame` now logs a warning instead of silently using its first value. Type data gains a saved field, so private save layout advances to `0x1A000000` and savegames from earlier builds are incompatible; start a new game.
+
 ## Mix-ECpack upstream synchronization (20d94317)
 
 - Merged upstream self-healing caches, per-frame call reductions and engineer repair at waypoint. Scenario cleanup invalidates the new self-healing and grapple-animation caches. Existing passenger-granted and chained AE behavior, custom terrain palettes and radiation grouping are retained.
