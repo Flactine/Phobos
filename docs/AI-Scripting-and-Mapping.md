@@ -552,6 +552,17 @@ In `aimd.ini`:
 x=10104,n         ; integer, additional distance in cells
 ```
 
+##### `10105` Repair Building at Waypoint
+
+- Engineers on the team repair the building at the specified waypoint if it is a valid repair target.
+- If there are no engineers or no valid repair target, the team advances to the next action.
+
+In `aimd.ini`:
+```ini
+[SOMESCRIPTTYPE]  ; ScriptType
+x=10105,n         ; integer, Waypoint
+```
+
 ### `12000-12999` Suplementary/Setup Pre-actions
 
 #### `12000` Wait if No Target Found
@@ -764,6 +775,17 @@ x=i,n             ; where 18048 <= i <= 18071, n is made up of two parts, the lo
 ### `19000-19999` Miscellanous/Uncategorized
 
 This category is empty for now.
+
+### `20000+` Fork script actions
+
+| Action | Owner | Behavior |
+| --- | --- | --- |
+| `20000` | Kaleidoscope | Drop the externally carried vehicle |
+| `20001` | Kaleidoscope | Pick up the vehicle at the specified waypoint |
+| `20002` | Recloud | Approach an engineer transport raid target, argument 0 |
+| `20003` | Recloud | Capture the engineer raid target, argument 0 |
+
+Engineer transport raids previously using `10105` and `10106` must switch to `20002` and `20003`. There are no old-number aliases; `10105` is upstream's repair action. See the [fork manual](../整合包说明/额外功能说明.md#ai-总攻前线据点与心控应对) for raid configuration.
 
 ## Teams
 

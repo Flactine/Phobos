@@ -132,20 +132,18 @@ DEFINE_HOOK(0x71C2BC, TerrainClass_Draw_Palette, 0x6)
 	GET(TerrainClass*, pThis, ESI);
 	const auto pTypeExt = TerrainTypeExt::Fetch(pThis->Type);
 
-	auto const pCell = pThis->GetCell();
-	const int wallOwnerIndex = pCell->WallOwnerIndex;
-	int colorSchemeIndex = HouseClass::CurrentPlayer->ColorSchemeIndex;
-
-	if (wallOwnerIndex >= 0)
-		colorSchemeIndex = HouseClass::Array[wallOwnerIndex]->ColorSchemeIndex;
-
 	if (const auto pPalettes = pTypeExt->Palette)
 	{
+		auto const pCell = pThis->GetCell();
+		const int wallOwnerIndex = pCell->WallOwnerIndex;
+		const int colorSchemeIndex = wallOwnerIndex >= 0
+			? HouseClass::Array[wallOwnerIndex]->ColorSchemeIndex
+			: HouseClass::CurrentPlayer->ColorSchemeIndex;
+
 		if (auto const pPlain = pTypeExt->GetPlainPalette())
 			R->EDX(pPlain);
 		else
-			R->EDX(pTypeExt->Palette->Items[colorSchemeIndex]->LightConvert);
-
+			R->EDX(pPalettes->Items[colorSchemeIndex]->LightConvert);
 		R->EBP(pCell->Intensity_Normal);
 	}
 

@@ -1582,11 +1582,14 @@ int AttachEffectClass::RemoveAllOfType(AttachEffectTypeClass* pType, TechnoClass
 
 	AttachEffectClass::ApplyNextAttachEffects(pTarget, nextEffects);
 
-	auto const coords = pTarget->GetCoords();
-
-	for (auto const& info : expireWeapons)
+	if (expireWeapons.size() > 0)
 	{
-		WeaponTypeExt::DetonateAt(info.Weapon, coords, info.Invoker, info.InvokerHouse, pTarget);
+		auto const coords = pTarget->GetCoords();
+
+		for (auto const& info : expireWeapons)
+		{
+			WeaponTypeExt::DetonateAt(info.Weapon, coords, info.Invoker, info.InvokerHouse, pTarget);
+		}
 	}
 
 	return detachedCount;

@@ -3,6 +3,7 @@
 This page lists all the individual contributions to the project by their author.
 
 - **凌风之云awa**:
+  - Upstream merge integration, shared fork script numbering and scenario cache invalidation
   - Mutually exclusive unit image conditions for ammo, passengers, stored ore, rank and active Phobos attached effects
   - Mix-ECpack construction yard selection bridge for Kaleidoscope sidebar skins
   - Mix-ECpack read-only AI task observation, persistent task IDs and diagnostics
@@ -480,6 +481,7 @@ This page lists all the individual contributions to the project by their author.
   - Fix an issue where vehicles affected by warheads with `IsLocomotor=yes` would have their effects interrupted when deactivated or reactivated
   - Fix an issue where Engineers and Spies might not be able to enter target buildings properly when executing vanilla's attack script
   - Fix incorrect lighting after loading a saved game
+  - AI script action to `10105 Repair Building at Waypoint`
 - **NetsuNegi**:
   - Forbidding parallel AI queues by type
   - Jumpjet crash speed fix when crashing onto building

@@ -1954,6 +1954,102 @@ void TechnoExt::ApplyDeathWeaponOwner(BulletClass* pBullet) const
 	BulletExt::Fetch(pBullet)->FirerHouse = pHouse;
 }
 
+#pragma region SelfHealHelper
+
+namespace
+{
+	int selfHealCachedFrame = -1;
+	std::vector<int> selfHealCachedCounts[2];
+	int defaultGrappleAnim = -2;
+
+	int CalculateSelfHealCount(HouseClass* pOwner, bool infantryHeal)
+	{
+		auto const pRules = RulesExt::Global();
+		const bool hasCap = infantryHeal ? pRules->InfantryGainSelfHealCap.isset() : pRules->UnitsGainSelfHealCap.isset();
+		const int cap = std::max(infantryHeal ? pRules->InfantryGainSelfHealCap.Get() : pRules->UnitsGainSelfHealCap.Get(), 1);
+
+		auto healCount = [infantryHeal](HouseClass* pHouse)
+			{
+				return infantryHeal ? pHouse->InfantrySelfHeal : pHouse->UnitsSelfHeal;
+			};
+
+		int count = healCount(pOwner);
+
+		if (hasCap && count >= cap)
+			return cap;
+
+		const bool isCampaign = SessionClass::IsCampaign();
+		const bool fromPlayer = pRules->GainSelfHealFromPlayerControl && isCampaign && (pOwner->IsHumanPlayer || pOwner->IsInPlayerControl);
+		const bool fromAllies = pRules->GainSelfHealFromAllies;
+
+		if (fromPlayer || fromAllies)
+		{
+			auto checkHouse = [fromPlayer, fromAllies, isCampaign, pOwner](HouseClass* pHouse)
+				{
+					if (pHouse == pOwner)
+						return false;
+
+					return (fromPlayer && (pHouse->IsHumanPlayer || pHouse->IsInPlayerControl))
+						|| (fromAllies && (!isCampaign || (!pHouse->IsHumanPlayer && !pHouse->IsInPlayerControl)) && pHouse->IsAlliedWith(pOwner));
+				};
+
+			for (auto const pHouse : HouseClass::Array)
+			{
+				if (checkHouse(pHouse))
+				{
+					count += healCount(pHouse);
+
+					if (hasCap && count >= cap)
+						return cap;
+				}
+			}
+		}
+
+		return count;
+	}
+}
+
+int TechnoExt::GetSelfHealCount(HouseClass* pOwner, bool infantryHeal)
+{
+	const int houseCount = HouseClass::Array.Count;
+	const int houseIndex = pOwner->ArrayIndex;
+
+	if (selfHealCachedFrame != Unsorted::CurrentFrame || static_cast<int>(selfHealCachedCounts[0].size()) != houseCount)
+	{
+		selfHealCachedFrame = Unsorted::CurrentFrame;
+		selfHealCachedCounts[0].assign(houseCount, -1);
+		selfHealCachedCounts[1].assign(houseCount, -1);
+	}
+
+	if (houseIndex < 0 || houseIndex >= houseCount || HouseClass::Array[houseIndex] != pOwner)
+		return CalculateSelfHealCount(pOwner, infantryHeal);
+
+	int& count = selfHealCachedCounts[infantryHeal ? 1 : 0][houseIndex];
+
+	if (count < 0)
+		count = CalculateSelfHealCount(pOwner, infantryHeal);
+
+	return count;
+}
+
+int TechnoExt::GetDefaultGrappleAnim()
+{
+	if (defaultGrappleAnim == -2)
+		defaultGrappleAnim = AnimTypeClass::FindIndex("SQDG");
+	return defaultGrappleAnim;
+}
+
+void TechnoExt::ResetRuntimeCaches()
+{
+	// Native house and animation arrays are rebuilt on scenario changes and loads.
+	selfHealCachedFrame = -1;
+	selfHealCachedCounts[0].clear();
+	selfHealCachedCounts[1].clear();
+	defaultGrappleAnim = -2;
+}
+
+#pragma endregion
+
 // =============================
 // load / save
 

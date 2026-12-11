@@ -2,6 +2,11 @@
 
 This page lists the history of changes across stable Phobos releases and also all the stuff that requires modders to change something in their mods to accommodate.
 
+## Mix-ECpack upstream synchronization (20d94317)
+
+- Merged upstream self-healing caches, per-frame call reductions and engineer repair at waypoint. Scenario cleanup invalidates the new self-healing and grapple-animation caches. Existing passenger-granted and chained AE behavior, custom terrain palettes and radiation grouping are retained.
+- Fork transport raid actions move from `10105`/`10106` to `20002`/`20003`. Kaleidoscope reserves `20000`/`20001`; upstream engineer repair keeps `10105`. Update existing raid scripts; the old IDs are not aliases. Private save layout advances to `0x19000000`, requiring a new game.
+
 ## Mix-ECpack conditional unit images
 
 - Added mutually exclusive `Image.Condition` modes for health (the default), ammo, passenger count, stored ore amount, rank and active Phobos attached effects. `Image.Types`, `Image.Thresholds`, `Image.AttachEffects` and optional vehicle `WaterImage.Types` select registered replacement types through the existing vehicle and aircraft draw paths. Numeric thresholds are inclusive lower bounds; active AE ties use list priority. Existing health configuration is unchanged. Private save layout advances to `0x18000000`, requiring a new game. See the [fork feature manual](../整合包说明/额外功能说明.md#按单位状态更换图像).
@@ -2008,6 +2013,7 @@ PreserveCSFWhitespace=false      ; boolean
   10102=Regroup Temporarily Around the Team Leader,20,0,1,[LONG DESC]
   10103=Load Onto Transports,0,0,1,[LONG DESC]
   10104=Chronoshift to Enemy Base,20,0,1,[LONG DESC]
+  10105=Repair Building at Waypoint,30,0,1,[LONG DESC]
   14004=Force Global OnlyTargetHouseEnemy value in Teams,20,0,1,[LONG DESC]
   18000=Local variable set,22,0,1,[LONG DESC]
   18001=Local variable add,22,0,1,[LONG DESC]
@@ -2151,6 +2157,7 @@ PreserveCSFWhitespace=false      ; boolean
 - Global default value for `Wake.Grapple`, `Wake.Sinking` and `FallingDownDamage.Water` (by Noble_Fish)
 - [Techno power overrides for AI budgeting](New-or-Enhanced-Logics.md#ai-power-budgeting) (by Noble_Fish)
 - [Control of AI base plan rebuilding](New-or-Enhanced-Logics.md#ai-base-plan-rebuilding) (by Noble_Fish)
+- [AI script action to `10105 Repair Building at Waypoint`](AI-Scripting-and-Mapping.md#repair-building-at-waypoint) (by FlyStar)
 
 #### Vanilla fixes:
 - Fixed the bug that buildings with passengers cannot unload via the Deploy hotkey or command bar button (by Noble_Fish)

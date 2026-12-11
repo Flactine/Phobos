@@ -49,8 +49,7 @@ enum class PhobosScripts : unsigned int
 	GatherAroundLeader = 10102,
 	LoadIntoTransports = 10103,
 	ChronoshiftToEnemyBase = 10104,
-	RaidApproach = 10105,
-	RaidCapture = 10106,
+	RepairToWarpoint = 10105,
 
 	// Range 12000-12999 are suplementary/setup pre-actions
 	WaitIfNoTarget = 12000,
@@ -145,9 +144,13 @@ enum class PhobosScripts : unsigned int
 	GlobalVariableReverseByGlobal = 18068,
 	GlobalVariableXorByGlobal = 18069,
 	GlobalVariableOrByGlobal = 18070,
-	GlobalVariableAndByGlobal = 18071
+	GlobalVariableAndByGlobal = 18071,
 
 	// Range 19000-19999 are miscellanous/uncategorized actions
+
+	// Fork actions start at 20000. Kaleidoscope owns 20000 (drop) and 20001 (lift).
+	RaidApproach = 20002,
+	RaidCapture = 20003
 };
 
 class ScriptExt final : public AbstractExt
@@ -222,6 +225,7 @@ public:
 	static void Stop_ForceJump_Countdown(TeamClass* pTeam);
 	static void JumpBackToPreviousScript(TeamClass* pTeam);
 	static void ChronoshiftToEnemyBase(TeamClass* pTeam, int extraDistance);
+	static void RepairToWarpoint(TeamClass* const pTeam, const int waypoint);
 
 	static void ForceGlobalOnlyTargetHouseEnemy(TeamClass* pTeam, int mode);
 
