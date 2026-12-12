@@ -20,6 +20,7 @@
 #include <Utilities/AresFunctions.h>
 #include <Utilities/AresHelper.h>
 #include <Utilities/EnumFunctions.h>
+#include <algorithm>
 #include <limits>
 
 namespace
@@ -176,6 +177,26 @@ int TechnoTypeExt::GetImageConditionIndex(TechnoClass* pTechno) const
 		auto const pExt = TechnoExt::TryFetch(pTechno);
 		if (!pExt)
 			return -1;
+
+		// Reverse mode inverts the test: the first listed effect the unit lacks
+		// selects its image, and the normal image requires every listed effect.
+		if (this->Image_AttachEffects_Reverse)
+		{
+			for (size_t i = 0; i < this->Image_AttachEffects.size(); ++i)
+			{
+				auto const pEffectType = this->Image_AttachEffects[i];
+				const bool attached = std::any_of(pExt->AttachedEffects.begin(), pExt->AttachedEffects.end(),
+					[pEffectType](auto const& pEffect)
+					{
+						return pEffect->IsActive() && pEffect->GetType() == pEffectType;
+					});
+
+				if (!attached)
+					return static_cast<int>(i);
+			}
+
+			return -1;
+		}
 
 		// Priority follows the INI list, independent of effect attachment order.
 		int result = -1;
@@ -1772,6 +1793,7 @@ void TechnoTypeExt::LoadFromINIFile(CCINIClass* const pINI)
 	this->Image_Types.Read(exINI, pSection, "Image.Types");
 	this->Image_Thresholds.Read(exINI, pSection, "Image.Thresholds");
 	this->Image_AttachEffects.Read(exINI, pSection, "Image.AttachEffects");
+	this->Image_AttachEffects_Reverse.Read(exINI, pSection, "Image.AttachEffects.Reverse");
 
 	if (this->Image_Condition != ImageCondition::Health && !this->Image_Types.empty())
 	{
@@ -3076,6 +3098,7 @@ void TechnoTypeExt::Serialize(T& Stm)
 		.Process(this->Image_Types)
 		.Process(this->Image_Thresholds)
 		.Process(this->Image_AttachEffects)
+		.Process(this->Image_AttachEffects_Reverse)
 		.Process(this->Image_ConditionYellow)
 		.Process(this->Image_ConditionRed)
 		.Process(this->NeedDamagedImage)

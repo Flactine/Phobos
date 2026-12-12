@@ -549,6 +549,7 @@ public:
 	ValueableVector<TechnoTypeClass*> Image_Types;
 	ValueableVector<double> Image_Thresholds;
 	ValueableVector<AttachEffectTypeClass*> Image_AttachEffects;
+	Valueable<bool> Image_AttachEffects_Reverse { false };
 	int GetImageConditionIndex(TechnoClass* pTechno) const;
 	TechnoTypeClass* GetImageAt(int index) const;
 	bool IsCompatibleImage(TechnoTypeClass* pImage) const;

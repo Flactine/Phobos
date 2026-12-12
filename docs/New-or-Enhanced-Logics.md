@@ -4305,7 +4305,7 @@ Note that the VehicleTypes had to be defined under [VehicleTypes] and use same i
 
 - Vehicles, ships and aircraft can select one image condition with `Image.Condition`. `Health` is the default and preserves the damaged-image settings above. The other modes ignore damaged-image settings and use `Image.Types`.
 - `Ammo`, `Passengers`, `Storage` and `Rank` use strictly increasing, finite, nonnegative `Image.Thresholds`, paired with `Image.Types`. Each threshold is an inclusive lower bound. The highest matching bound wins. Below the first threshold, the normal image is used. Ammo is the current remaining count, passengers are counted individually, and storage is the sum of stored ore amounts rather than credits or a percentage. Rank is 0 for rookie/civilian, 1 for veteran and 2 for elite. Negative ammo values use the normal image.
-- `AttachEffect` pairs `Image.AttachEffects` with `Image.Types`. Only active Phobos attached effects count. The first matching entry in the configured list wins. When none match, the normal image is used.
+- `AttachEffect` pairs `Image.AttachEffects` with `Image.Types`. Only active Phobos attached effects count. The first matching entry in the configured list wins. When none match, the normal image is used. With `Image.AttachEffects.Reverse=true` the test is inverted: the first listed effect the unit does not have selects its image, and the normal image is used only when every listed effect is active.
 - Vehicle-only `WaterImage.Types` optionally overrides `Image.Types` on water, except on bridges. It uses the same conditions and must have the same list length. An absent or incompatible water image falls back to the common image.
 - Replacement types must have the same category and SHP/VXL format as the original. Use registered VehicleType or AircraftType IDs, not art file names. Referencing the original type selects its normal image. Image selection is not recursive and does not change unit statistics or weapons. Existing visibility and deployed-state restrictions remain in effect.
 - Empty lists disable replacement. Invalid thresholds or mismatched lists are logged during INI loading and the affected list is disabled. Selection does not add simulation ticks or global scans.
@@ -4317,6 +4317,7 @@ Image.Condition=Health    ; Health, Ammo, Passengers, Storage, Rank or AttachEff
 Image.Types=              ; list of registered replacement types
 Image.Thresholds=         ; list of inclusive numeric lower bounds
 Image.AttachEffects=      ; list of AttachEffectTypes, only for AttachEffect mode
+Image.AttachEffects.Reverse=false ; invert the AttachEffect test, only for AttachEffect mode
 WaterImage.Types=         ; optional VehicleTypes, vehicles/ships only
 ```
 

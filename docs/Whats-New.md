@@ -9,7 +9,7 @@ This page lists the history of changes across stable Phobos releases and also al
 
 ## Mix-ECpack conditional unit images
 
-- Added mutually exclusive `Image.Condition` modes for health (the default), ammo, passenger count, stored ore amount, rank and active Phobos attached effects. `Image.Types`, `Image.Thresholds`, `Image.AttachEffects` and optional vehicle `WaterImage.Types` select registered replacement types through the existing vehicle and aircraft draw paths. Numeric thresholds are inclusive lower bounds; active AE ties use list priority. Existing health configuration is unchanged. Private save layout advances to `0x18000000`, requiring a new game. See the [fork feature manual](../整合包说明/额外功能说明.md#按单位状态更换图像).
+- Added mutually exclusive `Image.Condition` modes for health (the default), ammo, passenger count, stored ore amount, rank and active Phobos attached effects. `Image.Types`, `Image.Thresholds`, `Image.AttachEffects` and optional vehicle `WaterImage.Types` select registered replacement types through the existing vehicle and aircraft draw paths. Numeric thresholds are inclusive lower bounds; active AE ties use list priority. `Image.AttachEffects.Reverse` inverts the AttachEffect test so the first listed effect the unit lacks selects its image. Existing health configuration is unchanged. Private save layout advances to `0x1A000000`, requiring a new game. See the [fork feature manual](../整合包说明/额外功能说明.md#按单位状态更换图像).
 
 ## Mix-ECpack AE chaining
 
